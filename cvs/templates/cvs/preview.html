@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ data.personal.full_name|default:cv.title }}{% if data.personal.headline %} · {{ data.personal.headline }}{% endif %}</title>
+  {# The internal CV title ("only you see it") is never shown on public pages. #}
+  <title>{% if public %}{{ data.personal.full_name|default:"CV" }}{% else %}{{ data.personal.full_name|default:cv.title }}{% endif %}{% if data.personal.headline %} · {{ data.personal.headline }}{% endif %}</title>
   {% if public %}<meta name="robots" content="noindex, nofollow">
   <meta name="description" content="CV de {{ data.personal.full_name }}">{% endif %}
   <link rel="icon" href="{% static 'img/favicon.jpg' %}" type="image/jpeg">

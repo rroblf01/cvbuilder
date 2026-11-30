@@ -337,7 +337,8 @@ def _fix_dates_order(data: dict, item_id: str) -> Proposal:
         return Proposal()
     where = f"{section['title']} · {_item_label(section, item)}"
     return Proposal([Change("modify", where, {"kind": "item", "section": section["id"], "item": item_id,
-                                              "fields": {"start": item.get("end", ""), "end": item.get("start", "")}},
+                                              "fields": {"start": item.get("end", ""), "end": item.get("start", "")},
+                                              "expect": {"start": item.get("start", ""), "end": item.get("end", "")}},
                             before=f"Inicio {item.get('start')} · Fin {item.get('end')}",
                             after=f"Inicio {item.get('end')} · Fin {item.get('start')}", editable=False)],
                     note="Parece que inicio y fin están intercambiados. Si no es así, corrige las fechas a mano.")
@@ -657,7 +658,8 @@ def propose_tailoring(data: dict, info, lang: str) -> Proposal:
                 proposal.changes.append(Change(
                     "modify", f"{section['title']} · orden", {"kind": "item", "section": section["id"],
                                                               "item": item["id"],
-                                                              "fields": {"keywords": ", ".join(ordered)}},
+                                                              "fields": {"keywords": ", ".join(ordered)},
+                                                              "expect": {"keywords": item.get("keywords", "")}},
                     before=", ".join(current), after=", ".join(ordered), editable=False))
 
     for keyword in info.missing[:10]:
@@ -673,7 +675,7 @@ def propose_tailoring(data: dict, info, lang: str) -> Proposal:
             proposal.changes.append(Change(
                 "modify", f"{section['title']} · {_item_label(section, item)} · orden de logros",
                 {"kind": "item", "section": section["id"], "item": item["id"],
-                 "fields": {"bullets": "\n".join(ordered)}},
+                 "fields": {"bullets": "\n".join(ordered)}, "expect": {"bullets": item.get("bullets", "")}},
                 before="\n".join(rows), after="\n".join(ordered), editable=False))
 
     if not proposal.changes:

@@ -15,6 +15,7 @@ from .textutils import (EMAIL_RE, EMOJI_RE, cv_plain_text, fold, has_number, lin
                         split_keywords, words)
 
 HIGH, MEDIUM, LOW = "high", "medium", "low"
+MAX_SKILLS_CHECKED = 100  # bounds the "skills not shown in the experience" check
 PENALTY = {HIGH: 15, MEDIUM: 6, LOW: 2}
 
 WEAK_OPENERS = {
@@ -197,7 +198,7 @@ def run_checks(data: dict, lang: str = "es") -> list[Finding]:
         if all_bullets:
             technologies = [i.get("technologies", "") for s in sections for i in s.get("items", [])]
             evidence = fold(" ".join(all_bullets + technologies + [summary_text]))
-            unproven = [s for s in skills if len(s) > 1 and fold(s) not in evidence]
+            unproven = [s for s in skills[:MAX_SKILLS_CHECKED] if len(s) > 1 and fold(s) not in evidence]
             if len(unproven) > len(skills) * 0.6 and len(skills) >= 4:
                 add("skills:unproven", LOW, "Demuestra tus habilidades en la experiencia",
                     "Habilidades como «" + "», «".join(unproven[:4]) + "» no aparecen en ninguna experiencia. "
@@ -284,3 +285,8 @@ def review(data: dict, lang: str = "es") -> dict:
         "findings": [asdict(f) | {"dismissed": f.id in dismissed, "fixable": is_fixable(f.id)} for f in findings],
         "guide": [asdict(f) | {"dismissed": f.id in dismissed} for f in guide_findings()],
     }
+
+
+def all_ids(data: dict, lang: str = "es") -> set[str]:
+    """Ids of the current findings and of the guide (used to prune the dismissed list)."""
+    return {f.id for f in run_checks(data, lang)} | {gid for gid, _, _ in GUIDE}

@@ -526,6 +526,8 @@
     const t = change.target;
     switch (t.kind) {
       case "personal":
+        // Do not overwrite a value the user changed after the proposal was made.
+        if ((state.data.personal[t.field] || "") !== (change.before || "")) return false;
         state.data.personal[t.field] = after;
         return true;
       case "title": {
@@ -563,6 +565,7 @@
       case "item": {
         const item = findItem(t.item);
         if (!item) return false;
+        if (t.expect && Object.entries(t.expect).some(([key, value]) => (item[key] ?? "") !== value)) return false;
         Object.assign(item, t.fields);
         return true;
       }
@@ -605,7 +608,7 @@
     refreshProposals();
   }
 
-  function changeCard(change) {
+  function changeCard(change, locked) {
     const editable = change.editable && change.op !== "remove";
     const afterBox = change.op === "remove" ? null : editable
       ? h("textarea", { class: "change-after", rows: Math.min(6, Math.max(2, Math.ceil(change.after.length / 60))) })
@@ -624,9 +627,9 @@
       change.before ? h("div", { class: "change-before" }, change.before) : null,
       afterBox,
       h("div", { class: "change-actions" }, status || [
-        h("button", { type: "button", class: "btn btn-sm btn-primary", onclick: () =>
+        h("button", { type: "button", class: "btn btn-sm btn-primary", disabled: Boolean(locked), onclick: () =>
           applyAndRefresh(change, editable ? afterBox.value.trim() : change.after) }, "Aplicar"),
-        h("button", { type: "button", class: "btn btn-sm btn-ghost", onclick: () => {
+        h("button", { type: "button", class: "btn btn-sm btn-ghost", disabled: Boolean(locked), onclick: () => {
           change.status = "discarded";
           refreshProposals();
         } }, "Descartar"),
@@ -647,19 +650,24 @@
           refreshProposals();
         } }, "Cerrar")),
       proposal.note ? h("p", { class: "proposal-note" }, proposal.note) : null,
-      proposal.changes.map(changeCard),
-      pending.length > 1 ? h("button", { type: "button", class: "btn btn-sm", onclick: async (event) => {
+      proposal.changes.map((change) => changeCard(change, proposal.applying)),
+      pending.length > 1 && !proposal.applying ? h("button", { type: "button", class: "btn btn-sm", onclick: async (event) => {
         // Same as pressing "Aplicar" on each pending change, with the text as currently edited.
         // The current version is kept first, so the whole batch can be undone from "Versión anterior".
+        if (proposal.applying) return;
+        proposal.applying = true;  // also disables the individual buttons while the checkpoint is saved
         setBusy(event.currentTarget, true, "Aplicando…");
         try {
           await checkpoint();
         } catch (err) {
+          proposal.applying = false;
           setBusy(event.currentTarget, false);
           window.alert(err.message);
           return;
         }
-        for (const change of pending) {
+        proposal.applying = false;
+        // Re-read the pending list: the boxes may have been re-rendered while waiting.
+        for (const change of proposal.changes.filter((c) => !c.status)) {
           const ok = applyChange(change, change.editable && change.op !== "remove"
             ? (change.edited ?? change.after).trim() : change.after);
           change.status = ok ? "applied" : "stale";

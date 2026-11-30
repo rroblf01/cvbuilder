@@ -26,7 +26,7 @@ from cvbuilder.asyncutils import arender
 from . import ai, checks, fixes, importer, keywords, letters, offers, photos
 from .models import CV
 from .render import plain_text
-from .schema import normalize
+from .schema import LimitError, normalize
 from .structures import STRUCTURES, editor_catalog
 from .textutils import cv_plain_text, fold
 
@@ -72,6 +72,11 @@ def _previous_info(saved_at) -> dict | None:
             "label": timezone.localtime(saved_at).strftime("%d/%m/%Y %H:%M")}
 
 
+async def areview(data: dict, lang: str) -> dict:
+    """The rule-based review is pure CPU work: keep it off the event loop."""
+    return await sync_to_async(checks.review, thread_sensitive=False)(data, lang)
+
+
 def _too_big(data: dict) -> bool:
     return len(json.dumps(data, ensure_ascii=False).encode()) > settings.CV_MAX_CV_BYTES
 
@@ -101,9 +106,14 @@ async def _get_cv(request, pk: int) -> CV:
     return await aget_object_or_404(CV, pk=pk, owner=user)
 
 
+def _reject_constant(name: str):
+    raise ValueError(f"invalid JSON constant {name}")
+
+
 def _json_body(request) -> dict:
     try:
-        body = json.loads(request.body or b"{}")
+        # Infinity / NaN are not JSON: reject them instead of letting them reach int()/float() code.
+        body = json.loads(request.body or b"{}", parse_constant=_reject_constant)
     except (ValueError, UnicodeDecodeError):
         return {}
     return body if isinstance(body, dict) else {}
@@ -116,7 +126,7 @@ async def cv_list(request):
     cvs = [cv async for cv in CV.objects.filter(owner=user).only("id", "title", "structure", "language",
                                                                   "updated_at", "data", "is_public",
                                                                   "public_slug")]
-    rows = [{"cv": cv, "score": checks.review(cv.data, cv.language)["score"],
+    rows = [{"cv": cv, "score": (await areview(cv.data, cv.language))["score"],
              "name": cv.data.get("personal", {}).get("full_name", "")} for cv in cvs]
     return await arender(request, "cvs/list.html", {
         "rows": rows, "structures": STRUCTURES, "max_cvs": settings.CV_MAX_CVS_PER_USER,
@@ -183,7 +193,7 @@ async def cv_edit(request, pk: int):
         "cv": cv,
         "catalog": editor_catalog(),
         "initial": {"id": cv.pk, "title": cv.title, "language": cv.language, "version": cv.version,
-                    "data": cv.data, "review": checks.review(cv.data, cv.language),
+                    "data": cv.data, "review": await areview(cv.data, cv.language),
                     "photo_url": _photo_url(cv),
                     "previous": _previous_info(cv.previous_saved_at) if cv.previous_data else None,
                     "share": {"public": cv.is_public, "slug": cv.public_slug or _suggest_slug(cv),
@@ -203,11 +213,11 @@ async def cv_save(request, pk: int):
     try:
         version = int(body.get("version"))
         data = normalize(body.get("data") or {})
-    except (TypeError, ValueError, ValidationError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         logger.warning("Rejected CV save for %s: %s", pk, str(exc)[:500])
-        return JsonResponse({"error": "invalid", "detail": "Algún dato no es válido y no se ha guardado. Recarga la "
-                                                          "página; si se repite, revisa el último cambio."},
-                            status=400)
+        detail = f"{exc} El último cambio no se ha guardado." if isinstance(exc, LimitError) else (
+            "Algún dato no es válido y no se ha guardado. Recarga la página; si se repite, revisa el último cambio.")
+        return JsonResponse({"error": "invalid", "detail": detail}, status=400)
     if _too_big(data):
         return JsonResponse({"error": "too_large",
                              "detail": f"El CV supera el tamaño máximo ({settings.CV_MAX_CV_BYTES // 1024} KB de "
@@ -216,6 +226,9 @@ async def cv_save(request, pk: int):
     title = str(body.get("title") or "").strip()[:120] or "CV sin título"
     language = body.get("language") if body.get("language") in ("es", "en") else "es"
 
+    # Forget dismissed recommendations that no longer exist (deleted entries...), so the list stays small.
+    valid_ids = await sync_to_async(checks.all_ids, thread_sensitive=False)(data, language)
+    data["dismissed"] = [d for d in data["dismissed"] if d in valid_ids]
     now = timezone.now()
     fields = {"data": data, "title": title, "language": language, "version": F("version") + 1, "updated_at": now}
     current = CV.objects.filter(pk=pk, owner=user, version=version)
@@ -231,7 +244,7 @@ async def cv_save(request, pk: int):
                              "detail": "Este CV se ha modificado en otra pestaña. Recarga para ver la última versión."},
                             status=409)
     response = {"version": version + 1, "saved_at": timezone.localtime().strftime("%H:%M:%S"),
-                "review": checks.review(data, language)}
+                "review": await areview(data, language)}
     if snapshot:
         response["previous"] = _previous_info(now)
     return JsonResponse(response)
@@ -334,6 +347,10 @@ async def cv_import(request):
         cv_data = normalize(cv_data)
     except importer.ImportError_ as exc:
         messages.error(request, str(exc))
+        return redirect("cvs:list")
+    except ValueError as exc:  # safety net (includes pydantic errors): the importer clamps data to the schema
+        logger.warning("Imported CV rejected by the schema: %s", str(exc)[:500])
+        messages.error(request, "No hemos podido convertir este PDF en un CV. Prueba a crearlo desde cero.")
         return redirect("cvs:list")
 
     stem = filename.rsplit(".", 1)[0].strip() or "CV"

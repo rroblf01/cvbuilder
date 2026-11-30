@@ -20,6 +20,9 @@ The result is a draft. The user is told to review it in the editor.
 """
 
 import asyncio
+import concurrent.futures
+import multiprocessing
+import threading
 import io
 import logging
 import re
@@ -165,7 +168,9 @@ def _extract_pdf(data: bytes, PdfReader) -> PdfContent:
                 text = page.extract_text(extraction_mode="layout") or ""
             except Exception:  # some fonts break layout mode; plain mode is more tolerant
                 text = page.extract_text() or ""
-            lines += linearize_page(text)
+            lines += [line[:MAX_LINE_CHARS] for line in linearize_page(text)]
+            if sum(len(line) for line in lines) > MAX_TEXT_CHARS:
+                break
             for annot in page.get("/Annots") or []:
                 try:
                     uri = annot.get_object().get("/A", {}).get("/URI")
@@ -185,13 +190,47 @@ def _extract_pdf(data: bytes, PdfReader) -> PdfContent:
     return PdfContent(lines=lines, links=links, photo=photo)
 
 
+# PDF parsing runs in separate processes: pypdf holds the GIL during long operations, so a thread would
+# still stall the event loop, and a stuck parse can only be stopped by killing its process.
+_pool: concurrent.futures.ProcessPoolExecutor | None = None
+_pool_lock = threading.Lock()
+PDF_WORKERS = 2
+PDF_TIMEOUT = 30
+
+
+def _get_pool() -> concurrent.futures.ProcessPoolExecutor:
+    global _pool
+    with _pool_lock:
+        if _pool is None:
+            _pool = concurrent.futures.ProcessPoolExecutor(
+                max_workers=PDF_WORKERS, mp_context=multiprocessing.get_context("forkserver"))
+        return _pool
+
+
+def _kill_pool() -> None:
+    """Terminate the worker processes (a hostile PDF is still being parsed) and start fresh next time."""
+    global _pool
+    with _pool_lock:
+        pool, _pool = _pool, None
+    if pool is not None:
+        for process in list(getattr(pool, "_processes", {}).values()):
+            process.kill()
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
 async def aextract_pdf(data: bytes) -> PdfContent:
-    """PDF parsing is CPU bound: it runs in a worker thread with a time limit."""
+    """Parse the PDF in a worker process with a hard time limit."""
+    loop = asyncio.get_running_loop()
     try:
-        async with asyncio.timeout(30):
-            return await sync_to_async(extract_pdf, thread_sensitive=False)(data)
+        future = loop.run_in_executor(_get_pool(), extract_pdf, data)
+        async with asyncio.timeout(PDF_TIMEOUT):
+            return await future
     except TimeoutError:
+        _kill_pool()
         raise ImportError_("El PDF es demasiado complejo para importarlo.") from None
+    except concurrent.futures.process.BrokenProcessPool:
+        _kill_pool()
+        raise ImportError_("No se ha podido leer el PDF. ¿Está dañado?") from None
 
 
 # --- 2. Deterministic parser -------------------------------------------------------------------
@@ -235,9 +274,14 @@ DATE = rf"(?:(?:{_MONTH_NAMES})\.?(?:\s+de)?\s+\d{{4}}|\d{{1,2}}[/.-]\d{{4}}|\d{
 PRESENT = r"(?:hoy|actualidad|actual|presente|la actualidad|now|present|current|today)"
 RANGE_RE = re.compile(rf"(?P<start>{DATE})\s*(?:[-–—]|a|al|to|hasta)\s*(?P<end>{DATE}|{PRESENT})", re.IGNORECASE)
 SINGLE_DATE_RE = re.compile(rf"^(?:{DATE})(?:\s*\(.*\))?$", re.IGNORECASE)
-PHONE_RE = re.compile(r"(?<![\w/])\+?\d[\d\s().-]{7,}\d(?![\w/])")
-URL_RE = re.compile(r"(?:https?://)?(?:www\.)?[\w-]+(?:\.[\w-]+)*\.(?:com|es|io|dev|net|org|me|red|app|eu|info|co|"
-                    r"tech|ai|page|site|xyz|cat|gal|eus|pt|fr|de|uk|us)(?:/[\w./?=&%#-]*)?", re.IGNORECASE)
+# Every repetition is bounded so the regexes stay linear on hostile text (no catastrophic backtracking).
+PHONE_RE = re.compile(r"(?<![\w/])\+?\d[\d\s().-]{7,20}\d(?![\w/])")
+URL_RE = re.compile(r"(?<![\w.@-])(?:https?://)?(?:www\.)?[\w-]{1,63}(?:\.[\w-]{1,63}){0,4}\."
+                    r"(?:com|es|io|dev|net|org|me|red|app|eu|info|co|tech|ai|page|site|xyz|cat|gal|eus|pt|fr|de|uk|us)"
+                    r"\b(?:/[\w./?=&%#-]{0,200})?", re.IGNORECASE)
+EMAIL_FIND_RE = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}")
+MAX_TEXT_CHARS = 200_000  # far more than any CV; caps the work done on hostile PDFs
+MAX_LINE_CHARS = 2_000
 BULLET_RE = re.compile(r"^[•\-–—*·▪◦●►✓]\s*")
 ISSUER_RE = re.compile(r"^(?:emitido por|expedido por|entidad|issued by|issuer)\s*:?\s*", re.IGNORECASE)
 LEVEL_WORDS = ["nativo", "nativa", "lengua materna", "bilingue", "bilingüe", "avanzado", "intermedio", "basico",
@@ -343,7 +387,6 @@ def parse_lines(content: PdfContent) -> ParsedCV:
     blocks: list[Block] = []
     current: Block | None = None
     inline_skills = False
-    full_text = "\n".join(content.lines)
 
     for raw in content.lines:
         line = _clean_line(raw)
@@ -369,9 +412,12 @@ def parse_lines(content: PdfContent) -> ParsedCV:
         cells = _cells(raw)
         target.append("\t".join(cells) if len(cells) > 1 else line)
 
-    emails = list(dict.fromkeys(m.rstrip(".") for m in re.findall(r"[\w.+-]+@[\w-]+\.[\w.-]+", full_text)))
+    # Regexes run line by line (lines are capped): a single call over the whole text would hold the GIL and
+    # stall the event loop even from a worker thread.
+    text_lines = [line for line in content.lines if line.strip()]
+    emails = list(dict.fromkeys(m.rstrip(".") for line in text_lines for m in EMAIL_FIND_RE.findall(line)))
     phones = []
-    for m in PHONE_RE.finditer(full_text):
+    for m in (m for line in text_lines for m in PHONE_RE.finditer(line)):
         digits = re.sub(r"\D", "", m.group(0))
         if 9 <= len(digits) <= 15 and not RANGE_RE.search(m.group(0)) and not re.fullmatch(r"\d{4}\s*-\s*\d{4}",
                                                                                             m.group(0).strip()):
@@ -384,9 +430,9 @@ def parse_lines(content: PdfContent) -> ParsedCV:
             phones.append(uri[4:])
         elif uri.lower().startswith(("http://", "https://")):
             links.append(uri)
-    for match in URL_RE.finditer(full_text):
+    for line, match in ((line, m) for line in text_lines for m in URL_RE.finditer(line)):
         url = match.group(0).rstrip(".,)")
-        if "@" in full_text[max(0, match.start() - 1):match.start()] or re.fullmatch(r"[\w-]+\.(?:js|ts|py)", url):
+        if "@" in line[max(0, match.start() - 1):match.start()] or re.fullmatch(r"[\w-]+\.(?:js|ts|py)", url):
             continue
         links.append(url if url.startswith("http") else f"https://{url}")
     return ParsedCV(top=top, blocks=blocks, emails=list(dict.fromkeys(emails)),
@@ -564,19 +610,14 @@ class ImportReport:
     photo: tuple[bytes, str] | None = None
 
 
-async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict, ImportReport]:
-    report = ImportReport()
-    sem = asyncio.Semaphore(settings.AI_CONCURRENCY)
+def _prepare(parsed: ParsedCV):
+    """CPU work before the AI calls: header candidates, dated entries and the extraction jobs."""
     top = _top_candidates(parsed)
-
-    # Entries of dated sections, prepared before the AI calls.
     dated: list[tuple[Block, list[str], list[Entry]]] = []
     for block in parsed.blocks:
         if block.kind in ("experience", "education", "certifications", "projects", "custom"):
             preamble, entries = split_entries(block.lines)
             dated.append((block, preamble, entries))
-
-    # --- AI calls (all in parallel) ---
     jobs: list[tuple[str, object, str]] = []  # (task, target, text)
     if top:
         jobs.append(("name", None, "\n".join(top)))
@@ -586,8 +627,16 @@ async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict
         for entry in entries:
             if task and len(entry.header) > 1:
                 jobs.append((task, entry, "\n".join(entry.header)))
+    return top, dated, jobs[:60]
+
+
+async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict, ImportReport]:
+    """Rules + AI. CPU-bound steps run in worker threads so the event loop never stalls on big PDFs."""
+    report = ImportReport()
+    top, dated, jobs = await sync_to_async(_prepare, thread_sensitive=False)(parsed)
     answers: list[str | None] = [None] * len(jobs)
     if use_ai and jobs:
+        sem = asyncio.Semaphore(settings.AI_CONCURRENCY)
         try:
             async with asyncio.timeout(settings.AI_TIMEOUT):
                 answers = await asyncio.gather(*(ai._extract(sem, task, text) for task, _, text in jobs))
@@ -595,7 +644,11 @@ async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict
         except TimeoutError:
             report.warnings.append("La IA ha tardado demasiado; se han usado solo reglas.")
     ai_answer = {(task, id(target)): answer for (task, target, _), answer in zip(jobs, answers)}
+    data = await sync_to_async(_assemble, thread_sensitive=False)(parsed, top, dated, ai_answer, report)
+    return data, report
 
+
+def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: ImportReport) -> dict:
     # --- Personal data ---
     name = _pick_line(ai_answer.get(("name", id(None))), top)
     if not name:  # heuristic: first line with 2-4 capitalised words and no digits
@@ -766,11 +819,37 @@ async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict
         section["items"] = [item]
 
     return {"personal": personal, "sections": sections, "target": {"offer": ""}, "dismissed": [],
-            "design": dict(DEFAULT_DESIGN)}, report
+            "design": dict(DEFAULT_DESIGN)}
 
 
 def _technologies(entry: Entry) -> str:
     return ", ".join(dict.fromkeys(t for t in entry.skills if 1 < len(t) <= 40))[:600]
+
+
+FIELD_LIMITS = {"bullets": 5000, "text": 5000, "keywords": 1000, "technologies": 600}
+
+
+def clamp_to_schema(data: dict) -> dict:
+    """Trim imported data to the limits of ``schema.CVData`` (a long PDF must not make the import fail)."""
+    personal = data.get("personal", {})
+    for key, value in list(personal.items()):
+        if isinstance(value, str):
+            personal[key] = value[:200]
+    personal["links"] = [{"label": link.get("label", "")[:200], "url": link.get("url", "")[:200]}
+                         for link in personal.get("links", [])[:8]]
+    data["sections"] = data.get("sections", [])[:20]
+    room = 200  # schema.MAX_ITEMS_TOTAL
+    for section in data["sections"]:
+        section["items"] = section.get("items", [])[:min(50, max(room, 1))]
+        room -= len(section["items"])
+        section["title"] = section.get("title", "")[:200]
+        if "text" in section:
+            section["text"] = section["text"][:5000]
+        for item in section["items"]:
+            for key, value in item.items():
+                if isinstance(value, str) and key != "id":
+                    item[key] = value[:FIELD_LIMITS.get(key, 200)]
+    return data
 
 
 def _choose(header: list[str], answer: str | None, keyword_re: re.Pattern | None) -> str:
@@ -830,7 +909,11 @@ async def import_pdf(data: bytes, lang: str = "es") -> tuple[dict, ImportReport]
     if len(" ".join(content.lines).split()) < 30:
         raise ImportError_("El PDF casi no tiene texto seleccionable. Si es un escaneo o una imagen, no se puede "
                            "importar (y tampoco lo leería bien un ATS).")
-    parsed = parse_lines(content)
+    try:
+        async with asyncio.timeout(20):
+            parsed = await sync_to_async(parse_lines, thread_sensitive=False)(content)
+    except TimeoutError:
+        raise ImportError_("El PDF es demasiado complejo para importarlo.") from None
     data, report = None, None
     if settings.AI_ENABLED:
         try:
@@ -840,5 +923,6 @@ async def import_pdf(data: bytes, lang: str = "es") -> tuple[dict, ImportReport]
             pass
     if data is None:  # AI disabled or busy: rules only
         data, report = await build_cv_data(parsed, lang, use_ai=False)
+    clamp_to_schema(data)
     report.photo = content.photo
     return data, report

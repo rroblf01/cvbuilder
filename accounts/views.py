@@ -13,7 +13,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from cvbuilder.asyncutils import amake_password, arender, avalidate_password
-from cvbuilder.limits import rate_limited, too_many_requests
+from cvbuilder.limits import add_hit, client_ip, hits, too_many_requests
 
 from .forms import LoginForm, SignupForm
 
@@ -36,11 +36,18 @@ async def login_view(request):
     form = LoginForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         username = form.cleaned_data["username"].lower()
-        # Per account (the middleware also limits per IP): slows down password guessing on one user.
-        if settings.CV_RATE_LIMITS and await rate_limited("login-user", username, 10, 15 * 60):
-            return too_many_requests(request, "Demasiados intentos para este usuario. Espera 15 minutos.")
+        # Only failed attempts count, per username + IP (a stranger cannot lock someone out from their IP),
+        # plus a much higher per-username ceiling against guessing spread over many IPs.
+        # The middleware also limits all login attempts per IP.
+        user_ip = f"{username}|{client_ip(request)}"
+        if settings.CV_RATE_LIMITS and (await hits("login-fail", user_ip) >= 10
+                                        or await hits("login-fail-user", username) >= 50):
+            return too_many_requests(request, "Demasiados intentos fallidos. Espera unos minutos.")
         user = await aauthenticate(request, username=form.cleaned_data["username"],
                                    password=form.cleaned_data["password"])
+        if user is None and settings.CV_RATE_LIMITS:
+            await add_hit("login-fail", user_ip, 15 * 60)
+            await add_hit("login-fail-user", username, 60 * 60)
         if user is not None:
             await alogin(request, user)
             return redirect(_safe_next(request))

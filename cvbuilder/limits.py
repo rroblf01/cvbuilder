@@ -125,6 +125,15 @@ async def rate_limited(scope: str, ident: str, limit: int, window: int) -> bool:
     return hits > limit
 
 
+async def hits(scope: str, ident: str) -> int:
+    """Current count of a counter, without incrementing it."""
+    return await cache.aget(f"rl:{scope}:{ident}", 0)
+
+
+async def add_hit(scope: str, ident: str, window: int) -> None:
+    await rate_limited(scope, ident, 0, window)
+
+
 @dataclass(frozen=True)
 class Rule:
     scope: str

@@ -113,9 +113,39 @@ class CVData(Base):
     sections: list[Section] = Field(default_factory=list, max_length=20)
     target: Target = Field(default_factory=Target)
     dismissed: list[Annotated[str, StringConstraints(max_length=80)]] = Field(default_factory=list, max_length=200)
+
+    @field_validator("dismissed", mode="before")
+    @classmethod
+    def _dismissed(cls, value):
+        """Never reject a save because of this list: dedupe it and keep the 200 most recent ids."""
+        if not isinstance(value, list):
+            return []
+        unique = list(dict.fromkeys(v for v in value if isinstance(v, str) and len(v) <= 80))
+        return unique[-200:]
     design: Design = Field(default_factory=Design)
+
+
+class LimitError(ValueError):
+    """A whole-CV limit was exceeded (the message is shown to the user)."""
+
+
+MAX_ITEMS_TOTAL = 200
+MAX_SKILLS_TOTAL = 300
+
+
+def _check_totals(cv: "CVData") -> "CVData":
+    """Whole-CV limits (per-field limits alone would still allow pathological CVs)."""
+    from .textutils import split_keywords
+
+    if sum(len(s.items) for s in cv.sections) > MAX_ITEMS_TOTAL:
+        raise LimitError(f"El CV no puede tener más de {MAX_ITEMS_TOTAL} entradas.")
+    skills = sum(len(split_keywords(i.keywords)) + len(split_keywords(i.technologies))
+                 for s in cv.sections for i in s.items)
+    if skills > MAX_SKILLS_TOTAL:
+        raise LimitError(f"El CV no puede tener más de {MAX_SKILLS_TOTAL} habilidades y tecnologías.")
+    return cv
 
 
 def normalize(data: dict) -> dict:
     """Validate and return a clean dict ready to be stored."""
-    return CVData.model_validate(data).model_dump()
+    return _check_totals(CVData.model_validate(data)).model_dump()

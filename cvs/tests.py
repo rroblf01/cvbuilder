@@ -1091,3 +1091,77 @@ class OfferToolsTests(TestCase):
         await self.async_client.aforce_login(self.user)
         response = await self.async_client.post(reverse("cvs:ai_letter", args=[self.cv.pk]))
         self.assertEqual(response.status_code, 400)
+
+
+class ReviewRegressionTests(TestCase):
+    """Regressions for the issues found in the code review."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.user = User.objects.create_user("ana", password="clave-segura-123")
+        self.cv = CV.objects.create(owner=self.user, title="CV privado para Empresa X",
+                                    data=initial_data("chronological"))
+
+    def test_hostile_text_is_parsed_in_linear_time(self):
+        import time
+
+        started = time.perf_counter()
+        importer.parse_lines(importer.PdfContent(lines=["a." * 100_000, "x@" * 50_000, "1-" * 50_000]))
+        self.assertLess(time.perf_counter() - started, 2)
+
+    @override_settings(AI_ENABLED=False)
+    async def test_import_with_many_entries_is_clamped_to_the_schema(self):
+        lines = ["Ana Pérez", "ana@example.com", "CURSOS"]
+        lines += [x for i in range(60) for x in (f"Curso número {i}", f"0{1 + i % 9}/20{10 + i % 10}")]
+        data, _ = await importer.import_pdf(make_pdf(lines))
+        clean = normalize(data)
+        courses = next(s for s in clean["sections"] if s["type"] == "certifications")
+        self.assertEqual(len(courses["items"]), 50)
+
+    async def test_whole_cv_limits(self):
+        await self.async_client.aforce_login(self.user)
+        data = initial_data("chronological")
+        data["sections"][3]["items"] = [{"keywords": ", ".join(f"s{n}x{i}" for i in range(80))} for n in range(5)]
+        response = await self.async_client.post(
+            reverse("cvs:save", args=[self.cv.pk]), json.dumps({"version": self.cv.version, "data": data}),
+            content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("300 habilidades", response.json()["detail"])
+
+    async def test_infinity_version_is_a_400(self):
+        await self.async_client.aforce_login(self.user)
+        response = await self.async_client.post(reverse("cvs:save", args=[self.cv.pk]),
+                                                '{"version": Infinity, "data": {}}', content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+
+    async def test_public_page_never_shows_internal_title(self):
+        await CV.objects.filter(pk=self.cv.pk).aupdate(public_slug="ana", is_public=True)
+        response = await self.async_client.get("/preview/ana/")
+        self.assertNotContains(response, "Empresa X")
+        self.assertContains(response, "<title>CV</title>")
+
+    async def test_dismissed_list_never_blocks_saving(self):
+        await self.async_client.aforce_login(self.user)
+        data = initial_data("chronological")
+        data["dismissed"] = [f"exp:weak:gone{n}" for n in range(300)] + ["personal:name", "guide:tailor"]
+        response = await self.async_client.post(
+            reverse("cvs:save", args=[self.cv.pk]), json.dumps({"version": self.cv.version, "data": data}),
+            content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        await self.cv.arefresh_from_db()
+        self.assertEqual(self.cv.data["dismissed"], ["personal:name", "guide:tailor"])
+
+    @override_settings(CV_RATE_LIMITS=True)
+    async def test_failed_logins_from_one_ip_do_not_lock_out_other_ips(self):
+        url = reverse("accounts:login")
+        ip = {"value": "10.0.0.66"}
+        with mock.patch("accounts.views.client_ip", lambda request: ip["value"]):
+            for _ in range(12):
+                await self.async_client.post(url, {"username": "ana", "password": "mal"})
+            response = await self.async_client.post(url, {"username": "ana", "password": "mal"})
+            self.assertEqual(response.status_code, 429)  # the attacker's IP is blocked for this user
+            ip["value"] = "10.0.0.7"
+            response = await self.async_client.post(url, {"username": "ana", "password": "clave-segura-123"})
+            self.assertEqual(response.status_code, 302)  # the real user can still log in

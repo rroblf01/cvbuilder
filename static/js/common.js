@@ -61,6 +61,7 @@ function csrfToken() {
 
 /** POST JSON and parse the JSON answer. Throws an Error with `status`. */
 async function postJSON(url, payload, options = {}) {
+  const requestBody = JSON.stringify(payload || {});
   const response = await fetch(url, {
     method: "POST",
     credentials: "same-origin",
@@ -69,8 +70,10 @@ async function postJSON(url, payload, options = {}) {
       "X-CSRFToken": csrfToken(),
       "Accept": "application/json",
     },
-    body: JSON.stringify(payload || {}),
-    keepalive: Boolean(options.keepalive),
+    body: requestBody,
+    // Browsers reject keepalive requests above 64 KiB: big CVs fall back to a normal request (the
+    // "leave page?" prompt still protects unsaved changes).
+    keepalive: Boolean(options.keepalive) && requestBody.length < 60000,
     signal: options.signal,
   });
   let body = null;

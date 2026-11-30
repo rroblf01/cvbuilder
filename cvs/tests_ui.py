@@ -277,3 +277,31 @@ class EditorUITests(StaticLiveServerTestCase):
         b.wait("location.pathname === '/cuenta/login/'")
         self.assertFalse(User.objects.filter(username="ana").exists())
         self.assertFalse(CV.objects.exists())
+
+    def test_stale_proposal_does_not_overwrite_newer_edits(self):
+        data = initial_data("chronological")
+        job = data["sections"][1]["items"][0]
+        job.update(role="Dev", organization="Acme", start="2020-01", current=True,
+                   bullets="Mantuve la web\nMigré la base de datos a PostgreSQL")
+        data["target"]["offer"] = "En Acme buscamos un/a Backend Developer. Requisitos: PostgreSQL y Python."
+        cv = CV.objects.create(owner=self.user, title="CV", data=data)
+        self.login()
+        self.open_editor(cv)
+        b = self.browser
+        b.js(CLICK_TEXT, ".tab", "Oferta")
+        b.js("document.getElementById('tailor-btn').click()")
+        b.wait("[...document.querySelectorAll('#tailor-result .change')].some((c) => "
+               "c.textContent.includes('orden de logros'))")
+        # The user edits the achievements after asking for the proposal...
+        b.js(f"document.querySelector('[data-item=\"{job['id']}\"]').open = true; return true;")
+        b.js(SET_VALUE, f"[data-item=\"{job['id']}\"] textarea", "Logro nuevo escrito a mano")
+        self.wait_db(cv, lambda c: c.data["sections"][1]["items"][0]["bullets"] == "Logro nuevo escrito a mano")
+        # ...so applying the old reorder must not bring the old text back.
+        b.js("""const card = [...document.querySelectorAll('#tailor-result .change')]
+                  .find((c) => c.textContent.includes('orden de logros'));
+                card.querySelector('.btn-primary').click(); return true;""")
+        b.wait("[...document.querySelectorAll('#tailor-result .change')].some((c) => "
+               "c.textContent.includes('ya ha cambiado'))")
+        time.sleep(1.5)
+        cv.refresh_from_db()
+        self.assertEqual(cv.data["sections"][1]["items"][0]["bullets"], "Logro nuevo escrito a mano")
