@@ -13,6 +13,7 @@ urlpatterns = [
     path("<int:pk>/duplicar/", views.cv_duplicate, name="duplicate"),
     path("<int:pk>/eliminar/", views.cv_delete, name="delete"),
     path("<int:pk>/vista/", views.cv_preview, name="preview"),
+    path("<int:pk>/compartir/", views.cv_share, name="share"),
     path("<int:pk>/foto/", views.cv_photo, name="photo"),
     path("<int:pk>/foto/subir/", views.cv_photo_upload, name="photo_upload"),
     path("<int:pk>/foto/quitar/", views.cv_photo_delete, name="photo_delete"),

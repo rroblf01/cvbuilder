@@ -20,12 +20,14 @@
           <span class="score-badge {% if row.score >= 80 %}good{% elif row.score >= 55 %}ok{% else %}bad{% endif %}"
                 title="Preparación para ATS e IA">{{ row.score }}</span>
           <span class="cv-card-title">{{ row.cv.title }}</span>
+          {% if row.cv.is_public %}<span class="public-badge">Público · /preview/{{ row.cv.public_slug }}/</span>{% endif %}
           <span class="muted small">{{ row.name|default:"Sin nombre" }} · {{ row.cv.get_structure_display }} · {{ row.cv.get_language_display }}</span>
           <span class="muted small">Editado hace {{ row.cv.updated_at|timesince }}</span>
         </a>
         <div class="cv-card-actions">
           <a class="btn btn-sm" href="{% url 'cvs:edit' row.cv.pk %}">Editar</a>
           <a class="btn btn-sm btn-ghost" href="{% url 'cvs:preview' row.cv.pk %}" target="_blank" rel="noopener">Ver / PDF</a>
+          {% if row.cv.is_public %}<a class="btn btn-sm btn-ghost" href="{% url 'public_preview' row.cv.public_slug %}" target="_blank" rel="noopener">Enlace público</a>{% endif %}
           <form method="post" action="{% url 'cvs:duplicate' row.cv.pk %}">
             {% csrf_token %}<button class="btn btn-sm btn-ghost" type="submit">Duplicar</button>
           </form>

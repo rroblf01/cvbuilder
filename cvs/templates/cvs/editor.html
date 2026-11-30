@@ -61,6 +61,23 @@
       <p class="muted small">Todos los estilos usan una sola columna con texto real, el formato que mejor leen los
         ATS. Los iconos y colores son decoración y no interfieren en la lectura.</p>
     </div>
+    <section class="share-box" aria-labelledby="share-title">
+      <h3 id="share-title">Compartir con un enlace</h3>
+      <p class="muted small">Una página web idéntica al PDF que cualquiera con el enlace puede ver, sin descargar
+        nada. No aparece en buscadores y puedes despublicarla cuando quieras.</p>
+      <label class="toggle"><input type="checkbox" id="share-public"> Publicar mi CV</label>
+      <div class="share-slug">
+        <span class="share-prefix" id="share-prefix"></span>
+        <input type="text" id="share-slug" maxlength="50" autocomplete="off" spellcheck="false"
+               aria-label="Nombre del enlace" placeholder="tu-nombre">
+      </div>
+      <div class="share-actions">
+        <button type="button" class="btn btn-sm btn-primary" id="share-save">Guardar enlace</button>
+        <button type="button" class="btn btn-sm" id="share-copy" hidden>Copiar enlace</button>
+        <a class="btn btn-sm btn-ghost" id="share-open" target="_blank" rel="noopener" hidden>Abrir</a>
+      </div>
+      <p class="small" id="share-status" role="status" aria-live="polite"></p>
+    </section>
     <div class="preview-actions">
       <a class="btn btn-sm" href="{% url 'cvs:preview' cv.pk %}" target="_blank" rel="noopener">Abrir / Imprimir PDF</a>
       <a class="btn btn-sm btn-ghost" href="{% url 'cvs:text' cv.pk %}" target="_blank" rel="noopener"
@@ -95,6 +112,7 @@
      data-ai-review="{% url 'cvs:ai_review' cv.pk %}"
      data-ai-offer="{% url 'cvs:ai_offer' cv.pk %}"
      data-photo-upload="{% url 'cvs:photo_upload' cv.pk %}"
-     data-photo-delete="{% url 'cvs:photo_delete' cv.pk %}"></div>
+     data-photo-delete="{% url 'cvs:photo_delete' cv.pk %}"
+     data-share="{% url 'cvs:share' cv.pk %}"></div>
 {% endblock %}
 {% block scripts %}<script src="{% static 'js/editor.js' %}"></script>{% endblock %}

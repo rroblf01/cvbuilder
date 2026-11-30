@@ -3,13 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ data.personal.full_name|default:cv.title }}</title>
+  <title>{{ data.personal.full_name|default:cv.title }}{% if data.personal.headline %} · {{ data.personal.headline }}{% endif %}</title>
+  {% if public %}<meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="CV de {{ data.personal.full_name }}">{% endif %}
   <link rel="stylesheet" href="{% static 'css/cv.css' %}">
 </head>
 <body>
-  <div class="print-bar no-print">
-    <span>Una columna con texto real: legible por personas y por ATS. Usa «Guardar como PDF» al imprimir.</span>
-    <button type="button" id="print-btn">Imprimir / PDF</button>
+  <div class="print-bar no-print{% if public %} public{% endif %}">
+    {% if public %}
+      <span>CV de {{ data.personal.full_name|default:"—" }}</span>
+      <button type="button" id="print-btn">Descargar PDF</button>
+    {% else %}
+      <span>Una columna con texto real: legible por personas y por ATS. Usa «Guardar como PDF» al imprimir.</span>
+      <button type="button" id="print-btn">Imprimir / PDF</button>
+    {% endif %}
   </div>
   <article class="cv {% design_classes data %}">
     <header class="cv-header{% if photo_url %} has-photo{% endif %}">

@@ -544,6 +544,61 @@
     save();  // apply right away: the preview reloads after the save
   }
 
+  // ---------------------------------------------------------------- public link
+  (function shareLink() {
+    const share = Object.assign({ public: false, slug: "", url: "", base: "/preview/" }, initial.share || {});
+    const publicEl = document.getElementById("share-public");
+    const slugEl = document.getElementById("share-slug");
+    const statusEl = document.getElementById("share-status");
+    const copyBtn = document.getElementById("share-copy");
+    const openLink = document.getElementById("share-open");
+    const saveBtn = document.getElementById("share-save");
+    document.getElementById("share-prefix").textContent = new URL(share.base, window.location.href).pathname;
+    publicEl.checked = share.public;
+    slugEl.value = share.slug;
+
+    const render = () => {
+      copyBtn.hidden = openLink.hidden = !share.url;
+      if (share.url) openLink.href = share.url;
+      statusEl.className = "small";
+      statusEl.textContent = share.url ? `Publicado en ${share.url}` : "No publicado.";
+    };
+    // Suggest a valid name while typing (lowercase, no accents, hyphens).
+    slugEl.addEventListener("input", () => {
+      const clean = slugEl.value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+        .replace(/[^a-z0-9-]+/g, "-").replace(/-{2,}/g, "-");
+      if (clean !== slugEl.value) slugEl.value = clean;
+    });
+    const submit = async () => {
+      saveBtn.disabled = true;
+      try {
+        const res = await postJSON(urls.share, { public: publicEl.checked, slug: slugEl.value.replace(/^-+|-+$/g, "") });
+        Object.assign(share, res);
+        slugEl.value = res.slug || slugEl.value;
+        render();
+      } catch (err) {
+        statusEl.className = "small form-error";
+        statusEl.textContent = err.message;
+        if (err.status === 409 || err.status === 400) publicEl.checked = share.public;
+      } finally {
+        saveBtn.disabled = false;
+      }
+    };
+    saveBtn.addEventListener("click", submit);
+    publicEl.addEventListener("change", submit);
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(share.url);
+        copyBtn.textContent = "¡Copiado!";
+      } catch {
+        slugEl.select();
+        copyBtn.textContent = "Cópialo a mano";
+      }
+      setTimeout(() => { copyBtn.textContent = "Copiar enlace"; }, 1800);
+    });
+    render();
+  })();
+
   // ---------------------------------------------------------------- job offer
   const offerEl = document.getElementById("offer-text");
   const offerResult = document.getElementById("offer-result");

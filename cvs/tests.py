@@ -487,3 +487,67 @@ class PhotoTests(TestCase):
         await self.async_client.post(reverse("cvs:duplicate", args=[self.cv.pk]))
         clone = await CV.objects.defer(None).exclude(pk=self.cv.pk).aget(owner=self.user)
         self.assertEqual(bytes(clone.photo), self.png)
+
+
+class ShareTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ana", password="clave-segura-123")
+        self.other = User.objects.create_user("luis", password="clave-segura-123")
+        self.cv = CV.build(self.user, "Mi CV", "chronological")
+        self.cv.data["personal"]["full_name"] = "Ana Pérez"
+        self.cv.save()
+
+    async def share(self, user, cv, **payload):
+        await self.async_client.aforce_login(user)
+        return await self.async_client.post(reverse("cvs:share", args=[cv.pk]), json.dumps(payload),
+                                            content_type="application/json")
+
+    async def test_publish_view_and_unpublish(self):
+        response = await self.share(self.user, self.cv, public=True, slug="ana-perez")
+        self.assertEqual(response.json()["url"], "http://testserver/preview/ana-perez/")
+        await self.async_client.alogout()
+        response = await self.async_client.get("/preview/ana-perez/")
+        self.assertContains(response, "Ana Pérez")
+        self.assertContains(response, "Descargar PDF")
+        self.assertEqual(response["X-Robots-Tag"], "noindex, nofollow")
+        self.assertNotContains(response, "dismissed")
+
+        await self.share(self.user, self.cv, public=False, slug="ana-perez")
+        await self.async_client.alogout()
+        response = await self.async_client.get("/preview/ana-perez/")
+        self.assertEqual(response.status_code, 404)
+
+    async def test_slug_rules(self):
+        for bad in ("Ana Pérez", "a", "-ana", "ana_perez", "x" * 60):
+            response = await self.share(self.user, self.cv, public=True, slug=bad)
+            self.assertEqual(response.status_code, 400, bad)
+        other_cv = await CV.objects.acreate(owner=self.other, title="Otro", data=self.cv.data)
+        await self.share(self.other, other_cv, public=True, slug="ana-perez")
+        response = await self.share(self.user, self.cv, public=True, slug="ana-perez")
+        self.assertEqual(response.status_code, 409)
+
+    async def test_only_owner_can_share(self):
+        response = await self.share(self.other, self.cv, public=True, slug="robado")
+        self.assertEqual(response.status_code, 404)
+
+    async def test_public_photo(self):
+        png = photos.encode_png(120, 120, 3, gradient_pixels(120, 120))
+        await CV.objects.filter(pk=self.cv.pk).aupdate(photo=png, photo_type="image/png")
+        await self.share(self.user, self.cv, public=True, slug="ana-perez")
+        await self.async_client.alogout()
+        page = await self.async_client.get("/preview/ana-perez/")
+        self.assertContains(page, "/preview/ana-perez/foto/")
+        response = await self.async_client.get("/preview/ana-perez/foto/")
+        self.assertEqual(response.content, png)
+        # Hidden photo is not served publicly
+        self.cv.data["personal"]["show_photo"] = False
+        await CV.objects.filter(pk=self.cv.pk).aupdate(data=self.cv.data)
+        response = await self.async_client.get("/preview/ana-perez/foto/")
+        self.assertEqual(response.status_code, 404)
+
+    async def test_duplicate_does_not_copy_link(self):
+        await self.share(self.user, self.cv, public=True, slug="ana-perez")
+        await self.async_client.post(reverse("cvs:duplicate", args=[self.cv.pk]))
+        clone = await CV.objects.exclude(pk=self.cv.pk).aget(owner=self.user)
+        self.assertIsNone(clone.public_slug)
+        self.assertFalse(clone.is_public)

@@ -1,16 +1,19 @@
 import copy
 import json
+import re
 from dataclasses import asdict
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db import IntegrityError
 from django.db.models import F
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import aget_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.text import slugify
 from django.views.decorators.http import require_GET, require_POST
 from pydantic import ValidationError
 
@@ -24,6 +27,17 @@ from .structures import STRUCTURES, editor_catalog
 from .textutils import cv_plain_text, fold
 
 MAX_CVS_PER_USER = 50
+
+
+SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9])$")
+
+
+def _public_url(request, cv: CV) -> str:
+    return request.build_absolute_uri(reverse("public_preview", args=[cv.public_slug])) if cv.public_slug else ""
+
+
+def _suggest_slug(cv: CV) -> str:
+    return slugify(cv.data.get("personal", {}).get("full_name", ""))[:40].strip("-") or f"cv-{cv.pk}"
 
 
 def _photo_url(cv: CV) -> str:
@@ -49,7 +63,8 @@ def _json_body(request) -> dict:
 async def cv_list(request):
     user = await request.auser()
     cvs = [cv async for cv in CV.objects.filter(owner=user).only("id", "title", "structure", "language",
-                                                                  "updated_at", "data")]
+                                                                  "updated_at", "data", "is_public",
+                                                                  "public_slug")]
     rows = [{"cv": cv, "score": checks.review(cv.data, cv.language)["score"],
              "name": cv.data.get("personal", {}).get("full_name", "")} for cv in cvs]
     return await arender(request, "cvs/list.html", {"rows": rows, "structures": STRUCTURES})
@@ -111,7 +126,10 @@ async def cv_edit(request, pk: int):
         "catalog": editor_catalog(),
         "initial": {"id": cv.pk, "title": cv.title, "language": cv.language, "version": cv.version,
                     "data": cv.data, "review": checks.review(cv.data, cv.language),
-                    "photo_url": _photo_url(cv)},
+                    "photo_url": _photo_url(cv),
+                    "share": {"public": cv.is_public, "slug": cv.public_slug or _suggest_slug(cv),
+                              "url": _public_url(request, cv) if cv.is_public else "",
+                              "base": request.build_absolute_uri(reverse("public_preview", args=["x"]))[:-2]}},
         "ai_enabled": settings.AI_ENABLED,
     })
 
@@ -291,3 +309,59 @@ async def cv_photo_delete(request, pk: int):
     cv = await _get_cv(request, pk)
     await CV.objects.filter(pk=cv.pk).aupdate(photo=None, photo_type="", updated_at=timezone.now())
     return JsonResponse({"url": ""})
+
+
+@login_required
+@require_POST
+async def cv_share(request, pk: int):
+    """Publish / unpublish the public link and choose its name."""
+    cv = await _get_cv(request, pk)
+    body = _json_body(request)
+    public = bool(body.get("public"))
+    slug = str(body.get("slug") or "").strip().lower()
+    if public or slug:
+        if not SLUG_RE.match(slug):
+            return JsonResponse({"error": "Usa entre 3 y 50 caracteres: letras minúsculas sin tildes, números y "
+                                          "guiones (sin guion al principio ni al final)."}, status=400)
+        if await CV.objects.filter(public_slug=slug).exclude(pk=cv.pk).aexists():
+            return JsonResponse({"error": "Ese nombre ya está en uso. Prueba con otro."}, status=409)
+    try:
+        await CV.objects.filter(pk=cv.pk).aupdate(public_slug=slug or None, is_public=public and bool(slug))
+    except IntegrityError:  # taken concurrently
+        return JsonResponse({"error": "Ese nombre ya está en uso. Prueba con otro."}, status=409)
+    cv.public_slug, cv.is_public = slug or None, public and bool(slug)
+    return JsonResponse({"public": cv.is_public, "slug": cv.public_slug or "",
+                         "url": _public_url(request, cv) if cv.is_public else ""})
+
+
+async def _get_public_cv(slug: str, *fields: str) -> CV:
+    queryset = CV.objects.defer(None).only(*fields) if fields else CV.objects
+    return await aget_object_or_404(queryset, public_slug=slug, is_public=True)
+
+
+def _no_index(response: HttpResponse) -> HttpResponse:
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    response["Cache-Control"] = "no-cache"
+    return response
+
+
+@require_GET
+async def public_preview(request, slug: str):
+    """The shared CV: same HTML as the printable version, readable without an account."""
+    cv = await _get_public_cv(slug)
+    show = cv.has_photo and cv.data.get("personal", {}).get("show_photo", True)
+    photo_url = (f"{reverse('public_photo', args=[slug])}?v={cv.updated_at.timestamp():.0f}" if show else "")
+    response = await arender(request, "cvs/preview.html", {"cv": cv, "data": cv.data, "lang": cv.language,
+                                                           "photo_url": photo_url, "public": True})
+    return _no_index(response)
+
+
+@require_GET
+async def public_photo(request, slug: str):
+    cv = await _get_public_cv(slug, "photo", "photo_type", "data")
+    if not cv.photo or not cv.data.get("personal", {}).get("show_photo", True) \
+            or cv.photo_type not in ("image/jpeg", "image/png", "image/webp"):
+        raise Http404
+    response = HttpResponse(bytes(cv.photo), content_type=cv.photo_type)
+    response["Content-Security-Policy"] = "default-src 'none'"
+    return _no_index(response)

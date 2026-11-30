@@ -23,6 +23,9 @@ class CV(models.Model):
     # and is only served to its owner.
     photo = models.BinaryField(null=True, blank=True, editable=False)
     photo_type = models.CharField(max_length=20, blank=True)
+    # Public share link: /preview/<public_slug>/ (only while is_public is on).
+    public_slug = models.SlugField(max_length=50, unique=True, null=True, blank=True)
+    is_public = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -24,6 +24,9 @@ ATS / AI screening tools that read them first.
 - **Designs**: four visual themes (classic, modern, elegant, compact) and seven
   accent colours. All of them keep a single column of real text, which is what
   ATS parsers read reliably; colour, rules and icons are pure CSS decoration.
+- **Public link**: optionally publish the CV at `/preview/<name>/` (name chosen
+  by the user, unique) as a web page identical to the PDF, with a download
+  button. It is marked `noindex` and can be unpublished at any time.
 - **Exports**: printable page (print to PDF), plain text "as an ATS reads it",
   and JSON.
 
