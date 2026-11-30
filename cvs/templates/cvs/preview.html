@@ -60,7 +60,7 @@
           {% for item in section.items %}
             {% item_heading section.type item as heading %}
             {% date_range item lang as dates %}
-            {% if section.type == "experience" %}{% duration item lang as length %}{% endif %}
+            {% if section.type == "experience" or section.type == "education" or section.type == "projects" %}{% duration item lang as length %}{% endif %}
             {% if heading.0 or heading.1 or dates or item.bullets %}
             <div class="entry">
               <div class="entry-head">

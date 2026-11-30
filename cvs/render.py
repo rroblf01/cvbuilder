@@ -4,6 +4,7 @@ from datetime import date
 
 from django.utils import timezone
 
+from .structures import DATED_TYPES
 from .textutils import lines, section_has_content, split_keywords
 
 MONTHS = {
@@ -101,7 +102,7 @@ def plain_text(data: dict, lang: str = "es") -> str:
             main, secondary = item_heading(section["type"], item)
             header = ", ".join(x for x in (main, secondary, item.get("location", "")) if x)
             dates = date_range(item, lang)
-            if section["type"] == "experience" and (length := duration(item, lang)):
+            if section["type"] in DATED_TYPES and (length := duration(item, lang)):
                 dates = f"{dates}, {length}" if dates else length
             if header or dates:
                 out.append(f"{header} ({dates})" if dates else header)

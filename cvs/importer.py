@@ -682,9 +682,8 @@ async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict
             if kind == "experience":
                 role = _choose(header, ai_answer.get(("role", id(entry))), ROLE_WORDS)
                 others = [h for h in header if h != role]
-                technologies = ", ".join(dict.fromkeys(t for t in entry.skills if 1 < len(t) <= 40))
                 item.update(role=role, organization=" · ".join(others)[:200], bullets="\n".join(bullets),
-                            technologies=technologies[:600])
+                            technologies=_technologies(entry))
                 if entry.extra:
                     item["location"] = entry.extra[0][:200]
             elif kind == "education":
@@ -695,14 +694,17 @@ async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict
                     degree, _, institution = header[0].partition(" - ")
                 else:
                     institution = " · ".join(h for h in header if h != degree)
-                item.update(degree=degree[:200], institution=institution[:200], bullets="\n".join(bullets))
+                item.update(degree=degree[:200], institution=institution[:200], bullets="\n".join(bullets),
+                            technologies=_technologies(entry))
             elif kind == "certifications":
                 issuer = next((ISSUER_RE.sub("", l) for l in header + entry.body if ISSUER_RE.match(l)), "")
                 names = [h for h in header if not ISSUER_RE.match(h)]
                 item.update(name=(names[0] if names else "")[:200],
                             issuer=(issuer or (names[1] if len(names) > 1 else ""))[:200])
             elif kind == "projects":
-                item.update(name=" · ".join(header)[:200], bullets="\n".join(bullets))
+                item.update(name=" · ".join(header)[:200], bullets="\n".join(bullets),
+                            end=entry.end if not entry.current else "", current=entry.current,
+                            technologies=_technologies(entry))
             else:  # custom
                 item.update(title=(header[0] if header else "")[:200],
                             subtitle=" · ".join(header[1:])[:200], bullets="\n".join(bullets))
@@ -765,6 +767,10 @@ async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict
 
     return {"personal": personal, "sections": sections, "target": {"offer": ""}, "dismissed": [],
             "design": dict(DEFAULT_DESIGN)}, report
+
+
+def _technologies(entry: Entry) -> str:
+    return ", ".join(dict.fromkeys(t for t in entry.skills if 1 < len(t) <= 40))[:600]
 
 
 def _choose(header: list[str], answer: str | None, keyword_re: re.Pattern | None) -> str:

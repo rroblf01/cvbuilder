@@ -8,6 +8,12 @@ JSON), so adding a new section type only requires describing it here.
 import uuid
 
 # Field kinds understood by the editor: text, textarea, month, checkbox, url, lines
+TECHNOLOGIES_FIELD = {"key": "technologies", "label": "Tecnologías y herramientas (separadas por comas)",
+                      "kind": "text", "maxlength": 600, "wide": True,
+                      "placeholder": "Ej. Python, Django, PostgreSQL, Docker, Jira"}
+# Sections whose entries have dates (duration is shown) and a technologies list.
+DATED_TYPES = ("experience", "education", "projects")
+
 ITEM_FIELDS: dict[str, list[dict]] = {
     "experience": [
         {"key": "role", "label": "Puesto", "kind": "text", "placeholder": "Ej. Desarrolladora backend"},
@@ -19,8 +25,7 @@ ITEM_FIELDS: dict[str, list[dict]] = {
         {"key": "bullets", "label": "Logros (uno por línea)", "kind": "lines",
          "placeholder": "Reduje el tiempo de respuesta de la API un 40% migrando a caché Redis.\n"
                         "Lideré un equipo de 4 personas en el lanzamiento de la app móvil."},
-        {"key": "technologies", "label": "Tecnologías y herramientas (separadas por comas)", "kind": "text",
-         "maxlength": 600, "wide": True, "placeholder": "Ej. Python, Django, PostgreSQL, Docker, Jira"},
+        TECHNOLOGIES_FIELD,
     ],
     "education": [
         {"key": "degree", "label": "Titulación", "kind": "text", "placeholder": "Ej. Grado en Ingeniería Informática"},
@@ -31,6 +36,7 @@ ITEM_FIELDS: dict[str, list[dict]] = {
         {"key": "current", "label": "En curso", "kind": "checkbox"},
         {"key": "bullets", "label": "Detalles (uno por línea, opcional)", "kind": "lines",
          "placeholder": "Trabajo fin de grado: ...\nMatrícula de honor en ..."},
+        TECHNOLOGIES_FIELD,
     ],
     "skills": [
         {"key": "name", "label": "Categoría", "kind": "text", "placeholder": "Ej. Lenguajes, Herramientas, Gestión"},
@@ -44,8 +50,11 @@ ITEM_FIELDS: dict[str, list[dict]] = {
     "projects": [
         {"key": "name", "label": "Proyecto", "kind": "text"},
         {"key": "url", "label": "Enlace", "kind": "url", "placeholder": "https://"},
-        {"key": "start", "label": "Fecha", "kind": "month"},
+        {"key": "start", "label": "Inicio", "kind": "month"},
+        {"key": "end", "label": "Fin", "kind": "month"},
+        {"key": "current", "label": "En curso", "kind": "checkbox"},
         {"key": "bullets", "label": "Descripción (una idea por línea)", "kind": "lines"},
+        TECHNOLOGIES_FIELD,
     ],
     "certifications": [
         {"key": "name", "label": "Certificación o curso", "kind": "text"},

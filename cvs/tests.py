@@ -1006,3 +1006,23 @@ class VersionTests(TestCase):
         await self.async_client.aforce_login(self.user)
         response = await self.async_client.post(reverse("cvs:version_restore", args=[self.cv.pk]))
         self.assertEqual(response.status_code, 400)
+
+
+class DatedSectionsTests(TestCase):
+    def test_projects_and_education_have_dates_and_technologies(self):
+        from .structures import ITEM_FIELDS
+
+        for kind in ("experience", "education", "projects"):
+            keys = {f["key"] for f in ITEM_FIELDS[kind]}
+            self.assertTrue({"start", "end", "current", "technologies"} <= keys, kind)
+
+    async def test_duration_and_technologies_in_education_preview(self):
+        user = await User.objects.acreate_user("ana", password="clave-segura-123")
+        data = initial_data("chronological")
+        data["sections"][2]["items"][0].update(degree="Grado", institution="Uni", start="2016-09", end="2021-06",
+                                               technologies="Java, C++")
+        cv = await CV.objects.acreate(owner=user, title="CV", data=data)
+        await self.async_client.aforce_login(user)
+        response = await self.async_client.get(reverse("cvs:preview", args=[cv.pk]))
+        self.assertContains(response, "4 años y 10 meses")
+        self.assertContains(response, '<span class="tag">C++</span>')

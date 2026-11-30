@@ -341,7 +341,7 @@
     const summaryText = h("span", { class: "item-title" }, itemSummary(section.type, item));
     const durationEl = h("span", { class: "item-duration" });
     const updateDuration = () => {
-      durationEl.textContent = section.type === "experience" ? durationText(item) : "";
+      durationEl.textContent = ["experience", "education", "projects"].includes(section.type) ? durationText(item) : "";
     };
     updateDuration();
     const fieldsBox = h("div", { class: "grid-2" });

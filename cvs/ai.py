@@ -410,8 +410,7 @@ async def review_cv(data: dict, lang: str = "es") -> AIReview:
     missing_skills: list[str] = []
     seen: set[str] = set()
     # Technologies the user listed in each job, then the ones the model found in the achievements.
-    candidates = [t for s in sections if s["type"] == "experience" for i in s.get("items", [])
-                  for t in split_keywords(i.get("technologies", ""))]
+    candidates = [t for s in sections for i in s.get("items", []) for t in split_keywords(i.get("technologies", ""))]
     candidates += [skill for (line, _), answer in zip(bullets, skill_answers) for skill in grounded_spans(answer, line)]
     for skill in candidates:
         key = fold(skill)

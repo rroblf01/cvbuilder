@@ -453,7 +453,8 @@ async def _fix_skills_add(data: dict, lang: str) -> Proposal:
         proposal.ai_used = True
     summary = " ".join(s.get("text", "") for s in _sections(data, "summary"))
     # Technologies listed in each job come first: the user already wrote them.
-    technologies = [t for _, i in _experience_items(data) for t in split_keywords(i.get("technologies", ""))]
+    technologies = [t for s in data.get("sections", []) if not s.get("hidden") for i in s.get("items", [])
+                    for t in split_keywords(i.get("technologies", ""))]
     found = technologies + found + _candidates_from_offer("\n".join(bullets + [summary]))
     seen: set[str] = set()
     for skill in found:
