@@ -1,5 +1,7 @@
 # CV Builder
 
+Repository: https://github.com/rroblf01/cvbuilder
+
 A Django (ASGI) web app to write CVs that work for both human recruiters and the
 ATS / AI screening tools that read them first.
 
@@ -202,3 +204,7 @@ library is needed.
 Only PDFs with selectable text can be imported (scanned CVs are rejected, and
 an ATS could not read them either). The result is a draft for the user to
 review.
+
+## License
+
+[MIT](LICENSE) © 2026 Ricardo Robles Fernández

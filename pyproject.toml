@@ -3,6 +3,9 @@ name = "cv-builder"
 version = "0.1.0"
 description = "Async Django CV builder with ATS-oriented recommendations and AI review"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Ricardo Robles Fernández", email = "ricardo.r.f@hotmail.com" }]
 requires-python = ">=3.15"
 dependencies = [
     "daphne>=4.2.3",
@@ -12,3 +15,6 @@ dependencies = [
     "pypdf>=7.2.0",
     "whitesnout>=2.1.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/rroblf01/cvbuilder"
