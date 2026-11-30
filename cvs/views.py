@@ -474,6 +474,13 @@ async def cv_import(request):
     if not await _save_within_quota(cv):
         messages.error(request, _quota_message())
         return redirect("cvs:list")
+    logos = [
+        CompanyLogo(cv=cv, item_id=item_id, image=image, content_type=content_type)
+        for item_id, (image, content_type) in report.logos.items()
+        if item_id in _item_ids(cv_data)
+        and photos.validate_photo(image, _logo_limit("LOGO_MAX_BYTES"), _logo_limit("LOGO_MAX_SIDE"))[0]
+    ][: _logo_limit("LOGOS_PER_CV")]
+    await CompanyLogo.objects.abulk_create(logos)
 
     labels = {
         "experience": ("experiencia", "experiencias"),
@@ -486,6 +493,8 @@ async def cv_import(request):
     found = [f"{n} {labels[k][n != 1]}" for k, n in report.sections.items() if k in labels and n]
     if report.photo:
         found.append("foto")
+    if logos:
+        found.append(f"{len(logos)} logo{'s' if len(logos) != 1 else ''}")
     summary = ", ".join(found) if found else "pocos datos"
     messages.success(
         request,

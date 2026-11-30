@@ -269,13 +269,16 @@ def gradient_pixels(width: int, height: int) -> bytes:
     )
 
 
-def make_pdf(lines: list[str], image: tuple[int, int, bytes] | None = None) -> bytes:
+def make_pdf(
+    lines: list[str], image: tuple[int, int, bytes] | None = None, draw_at: tuple[int, int, int, int] | None = None
+) -> bytes:
     """Minimal one-page PDF with the given lines (Helvetica, WinAnsi) and optional RGB image, for import tests."""
 
     def esc(text: str) -> str:
         return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
-    ops = ["BT", "/F1 10 Tf", "12 TL", "50 800 Td"]
+    ops = [f"q {draw_at[2]} 0 0 {draw_at[3]} {draw_at[0]} {draw_at[1]} cm /Im1 Do Q"] if draw_at and image else []
+    ops += ["BT", "/F1 10 Tf", "12 TL", "50 800 Td"]
     for line in lines:
         ops.append(f"({esc(line)}) Tj T*")
     ops.append("ET")
@@ -1367,3 +1370,43 @@ class LogoTests(TestCase):
         )
         self.assertFalse(await CompanyLogo.objects.filter(cv_id=self.cv.pk).aexists())
         self.assertEqual(await CompanyLogo.objects.acount(), 1)  # the duplicate keeps its copy
+
+
+@override_settings(AI_ENABLED=False)
+class LogoImportTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ana", password="clave-segura-123")
+
+    def logo_pdf(self) -> bytes:
+        # "Acme Fintech" is line 8 of SAMPLE_CV_LINES: baseline y = 800 - 7 * 12 = 716, text starts at x = 50.
+        # A 24x24 pt image right before it (x 20..44) is its logo.
+        return make_pdf(SAMPLE_CV_LINES, image=(60, 60, gradient_pixels(60, 60)), draw_at=(20, 710, 24, 24))
+
+    async def test_logo_next_to_company_is_attached_to_its_entry(self):
+        data, report = await importer.import_pdf(self.logo_pdf())
+        jobs = next(s for s in data["sections"] if s["type"] == "experience")["items"]
+        acme = next(j for j in jobs if j["organization"] == "Acme Fintech")
+        self.assertEqual(list(report.logos), [acme["id"]])
+        self.assertEqual(photos.sniff(report.logos[acme["id"]][0]), "image/png")
+
+    async def test_images_without_text_beside_are_ignored(self):
+        pdf = make_pdf(SAMPLE_CV_LINES, image=(60, 60, gradient_pixels(60, 60)), draw_at=(400, 100, 24, 24))
+        _, report = await importer.import_pdf(pdf)
+        self.assertEqual(report.logos, {})
+
+    async def test_import_view_saves_logos(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from .models import CompanyLogo
+
+        await self.async_client.aforce_login(self.user)
+        upload = SimpleUploadedFile("cv.pdf", self.logo_pdf(), content_type="application/pdf")
+        await self.async_client.post(reverse("cvs:import"), {"file": upload})
+        cv = await CV.objects.aget(owner=self.user)
+        logo = await CompanyLogo.objects.aget(cv=cv)
+        self.assertEqual(photos.sniff(bytes(logo.image)), "image/png")
+
+    def test_png_with_alpha(self):
+        rgba = photos.add_alpha(3, bytes([10, 20, 30] * 4), bytes([0, 128, 255, 255]))
+        self.assertEqual(rgba[:8], bytes([10, 20, 30, 0, 10, 20, 30, 128]))
+        self.assertEqual(photos.image_size(photos.encode_png(2, 2, 4, rgba)), (2, 2))

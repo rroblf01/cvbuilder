@@ -37,6 +37,7 @@ from .pdftext import (  # noqa: F401  (re-exported: the import pipeline and the 
     MAX_TEXT_CHARS,
     ImportError_,
     PdfContent,
+    PlacedLogo,
     _cells,
     _clean_line,
     extract_pdf,
@@ -391,6 +392,7 @@ class ParsedCV:
     emails: list[str]
     phones: list[str]
     links: list[str]
+    logos: list[PlacedLogo] = field(default_factory=list)
 
 
 def parse_lines(content: PdfContent) -> ParsedCV:
@@ -460,6 +462,7 @@ def parse_lines(content: PdfContent) -> ParsedCV:
         emails=list(dict.fromkeys(emails)),
         phones=list(dict.fromkeys(phones)),
         links=_dedupe_links(links),
+        logos=list(content.logos),
     )
 
 
@@ -664,6 +667,7 @@ class ImportReport:
     ai_used: bool = False
     warnings: list[str] = field(default_factory=list)
     photo: tuple[bytes, str] | None = None
+    logos: dict[str, tuple[bytes, str]] = field(default_factory=dict)  # item id -> (image, content type)
 
 
 def _prepare(parsed: ParsedCV):
@@ -858,6 +862,7 @@ def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: 
                     subtitle=" · ".join(header[1:])[:200],
                     bullets="\n".join(bullets),
                 )
+            _attach_logo(item, entry.header, parsed, report)
             section["items"].append(item)
         loose = [ln.replace("\t", " ") for ln in preamble if ln != "\x00skills"]
         if not entries and loose:
@@ -931,6 +936,17 @@ def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: 
         "dismissed": [],
         "design": dict(DEFAULT_DESIGN),
     }
+
+
+def _attach_logo(item: dict, header: list[str], parsed: ParsedCV, report: ImportReport) -> None:
+    """Give the entry the logo drawn next to its company / school name (each logo is used once)."""
+    names = [fold(line).strip() for line in header if len(line.strip()) >= 2]
+    for logo in parsed.logos:
+        beside = fold(logo.near_text).strip()
+        if any(beside == name or beside.startswith(name) or name.startswith(beside) for name in names if beside):
+            report.logos[item["id"]] = (logo.image, logo.content_type)
+            parsed.logos.remove(logo)
+            return
 
 
 def _technologies(entry: Entry) -> str:

@@ -27,10 +27,20 @@ class ImportError_(Exception):
 
 
 @dataclass
+class PlacedLogo:
+    """A small image drawn just left of a text line (a company or school logo next to its name)."""
+
+    near_text: str
+    image: bytes
+    content_type: str
+
+
+@dataclass
 class PdfContent:
     lines: list[str]
     links: list[str] = field(default_factory=list)
     photo: tuple[bytes, str] | None = None
+    logos: list[PlacedLogo] = field(default_factory=list)
 
 
 GAP_RE = re.compile(r" {3,}")
@@ -99,6 +109,68 @@ def _cells(line: str) -> list[str]:
     return [_clean_line(c) for c in GAP_RE.split(line) if c.strip()]
 
 
+MAX_LOGOS = 30
+LOGO_MIN_PT, LOGO_MAX_PT = 8, 90  # drawn size of a logo, in points
+LOGO_TEXT_GAP_PT = 70  # maximum distance from the logo's right edge to the text
+
+
+def find_logos(reader) -> list[PlacedLogo]:
+    """Small images with a line of text starting right after them, at the same height.
+
+    That is how CVs place a company logo before the company name. Each logo keeps the text next to it, so the
+    importer can attach it to the entry with that name. Icons with no text beside them (footers, QR codes...)
+    are ignored.
+    """
+    from .photos import logo_from_xobject
+
+    found: list[PlacedLogo] = []
+    for page in reader.pages:
+        xobjects = page.get("/Resources", {}).get_object().get("/XObject")
+        if not xobjects:
+            continue
+        xobjects = xobjects.get_object()
+        placed: list[tuple[object, float, float, float, float]] = []  # (xobject, x, y, width, height)
+        runs: list[tuple[float, float, str]] = []
+
+        def before(operator, operands, cm, tm, placed=placed, xobjects=xobjects):
+            if operator == b"Do" and operands:
+                obj = xobjects.get(operands[0])
+                obj = obj.get_object() if obj is not None else None
+                if obj is not None and obj.get("/Subtype") == "/Image":
+                    width, height = abs(cm[0]), abs(cm[3])
+                    if LOGO_MIN_PT <= width <= LOGO_MAX_PT and LOGO_MIN_PT <= height <= LOGO_MAX_PT:
+                        placed.append((obj, cm[4], cm[5], width, height))
+
+        def text(value, cm, tm, font, size, runs=runs):
+            value = value.strip()
+            if value and len(runs) < 3000:
+                x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+                y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+                runs.append((x, y, value[:120]))
+
+        page.extract_text(visitor_operand_before=before, visitor_text=text)
+        for obj, x, y, width, height in placed:
+            right = x + width
+            beside = [
+                (tx - right, value)
+                for tx, ty, value in runs
+                if -2 <= tx - right <= LOGO_TEXT_GAP_PT and y - 4 <= ty <= y + height + 4
+            ]
+            if not beside:
+                continue
+            near_text = min(beside)[1]
+            try:
+                logo = logo_from_xobject(obj)
+            except Exception as exc:  # a broken image must not break the import
+                logger.info("Skipping unreadable logo: %s", exc)
+                continue
+            if logo:
+                found.append(PlacedLogo(near_text=near_text, image=logo[0], content_type=logo[1]))
+            if len(found) >= MAX_LOGOS:
+                return found
+    return found
+
+
 def extract_pdf(data: bytes) -> PdfContent:
     """Blocking: run it in a thread (see ``aextract_pdf``)."""
     from pypdf import PdfReader, apply_configuration
@@ -156,6 +228,7 @@ def _extract_pdf(data: bytes, PdfReader) -> PdfContent:
                 if isinstance(uri, str) and uri not in links:
                     links.append(uri)
         photo = extract_photo(reader)
+        logos = find_logos(reader)
     except ImportError_:
         raise
     except LimitReachedError as exc:  # decompression bombs and other oversized structures
@@ -164,4 +237,4 @@ def _extract_pdf(data: bytes, PdfReader) -> PdfContent:
     except Exception as exc:  # a malformed PDF must never become a server error
         logger.info("Unreadable PDF: %s: %s", type(exc).__name__, exc)
         raise ImportError_("No se ha podido leer el PDF. ¿Está dañado?") from exc
-    return PdfContent(lines=lines, links=links, photo=photo)
+    return PdfContent(lines=lines, links=links, photo=photo, logos=logos)

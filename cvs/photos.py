@@ -92,8 +92,8 @@ def _png_chunk(kind: bytes, payload: bytes) -> bytes:
 
 
 def encode_png(width: int, height: int, channels: int, pixels: bytes) -> bytes:
-    """8-bit grayscale (1 channel) or RGB (3 channels) pixels to PNG."""
-    color_type = {1: 0, 3: 2}[channels]
+    """8-bit grayscale (1), grayscale + alpha (2), RGB (3) or RGBA (4) pixels to PNG."""
+    color_type = {1: 0, 2: 4, 3: 2, 4: 6}[channels]
     stride = width * channels
     rows = b"".join(b"\x00" + pixels[y * stride : (y + 1) * stride] for y in range(height))
     return (
@@ -144,6 +144,49 @@ def _image_from_xobject(obj) -> tuple[bytes, str] | None:
     if len(pixels) < width * height * channels:
         return None
     width, height, pixels = downscale(width, height, channels, pixels[: width * height * channels])
+    return encode_png(width, height, channels, pixels), "image/png"
+
+
+def add_alpha(channels: int, pixels: bytes, alpha: bytes) -> bytes:
+    """Interleave an alpha plane (one byte per pixel) into gray or RGB pixels."""
+    count = len(alpha)
+    out = bytearray(count * (channels + 1))
+    for c in range(channels):
+        out[c :: channels + 1] = pixels[c::channels][:count]
+    out[channels :: channels + 1] = alpha
+    return bytes(out)
+
+
+def logo_from_xobject(obj, max_side: int = 256) -> tuple[bytes, str] | None:
+    """A small image (company logo) as PNG, keeping its transparency (/SMask), or JPEG as stored."""
+    width, height = int(obj.get("/Width", 0)), int(obj.get("/Height", 0))
+    if min(width, height) < 8 or width * height > 12_000_000:
+        return None
+    filters = obj.get("/Filter")
+    filters = [_name(f) for f in filters] if isinstance(filters, list) else [_name(filters)]
+    if "/DCTDecode" in filters and len(filters) == 1:
+        data = obj._data
+        return (data, "image/jpeg") if sniff(data) == "image/jpeg" else None
+    if filters != ["/FlateDecode"] or int(obj.get("/BitsPerComponent", 8)) != 8:
+        return None
+    channels = {"/DeviceRGB": 3, "/DeviceGray": 1}.get(_name(obj.get("/ColorSpace")))
+    if channels is None:
+        return None
+    pixels = obj.get_data()[: width * height * channels]
+    if len(pixels) < width * height * channels:
+        return None
+    mask = obj.get("/SMask")
+    mask = mask.get_object() if mask is not None else None
+    if (
+        mask is not None
+        and int(mask.get("/Width", 0)) == width
+        and int(mask.get("/Height", 0)) == height
+        and int(mask.get("/BitsPerComponent", 8)) == 8
+    ):
+        alpha = mask.get_data()[: width * height]
+        if len(alpha) == width * height:
+            pixels, channels = add_alpha(channels, pixels, alpha), channels + 1
+    width, height, pixels = downscale(width, height, channels, pixels, max_side=max_side)
     return encode_png(width, height, channels, pixels), "image/png"
 
 
