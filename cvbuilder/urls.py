@@ -1,11 +1,20 @@
 from django.contrib import admin
+from django.http import HttpResponseRedirect
+from django.templatetags.static import static
 from django.urls import include, path, re_path
 
 from cvbuilder import errors
 from cvs import views as cv_views
 
+async def favicon(request):
+    # Resolved per request: with hashed static names the manifest only exists after collectstatic.
+    return HttpResponseRedirect(static("img/favicon.jpg"))
+
+
 urlpatterns = [
     path("admin/", admin.site.urls),
+    # Browsers ask for /favicon.ico on their own; point them to the (hashed) static logo.
+    path("favicon.ico", favicon),
     path("cuenta/", include("accounts.urls")),
     # Public share links (outside the "cvs" namespace: no login required).
     path("preview/<slug:slug>/", cv_views.public_preview, name="public_preview"),

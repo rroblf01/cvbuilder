@@ -137,10 +137,7 @@ input:disabled { opacity: .5; }
   border-bottom: 1px solid var(--border);
 }
 .brand { display: flex; align-items: center; gap: .5rem; font-weight: 700; color: var(--text); text-decoration: none; }
-.brand-mark {
-  display: inline-grid; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: 7px;
-  background: var(--primary); color: #fff; font-size: .8rem;
-}
+.brand-mark { display: block; width: 1.8rem; height: 1.8rem; border-radius: 50%; object-fit: cover; }
 .topbar-user { margin-left: auto; display: flex; align-items: center; gap: .5rem; }
 .topbar-user form { margin: 0; }
 .container { max-width: 1080px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }

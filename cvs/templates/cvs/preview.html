@@ -6,6 +6,7 @@
   <title>{{ data.personal.full_name|default:cv.title }}{% if data.personal.headline %} · {{ data.personal.headline }}{% endif %}</title>
   {% if public %}<meta name="robots" content="noindex, nofollow">
   <meta name="description" content="CV de {{ data.personal.full_name }}">{% endif %}
+  <link rel="icon" href="{% static 'img/favicon.jpg' %}" type="image/jpeg">
   <link rel="stylesheet" href="{% static 'css/cv.css' %}">
 </head>
 <body>

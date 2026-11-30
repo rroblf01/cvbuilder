@@ -842,3 +842,9 @@ class MaliciousPdfTests(TestCase):
     async def test_garbage_is_rejected_without_server_error(self):
         with self.assertRaises(importer.ImportError_):
             await importer.import_pdf(b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 9 0 R >> endobj")
+
+
+class FaviconTests(TestCase):
+    async def test_favicon_redirects_to_static_logo(self):
+        response = await self.async_client.get("/favicon.ico")
+        self.assertEqual((response.status_code, response["Location"]), (302, "/static/img/favicon.jpg"))

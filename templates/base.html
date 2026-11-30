@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}CV Builder{% endblock %} · CV Builder</title>
-  <link rel="icon" href="{% static 'img/favicon.svg' %}" type="image/svg+xml">
+  <link rel="icon" href="{% static 'img/favicon.jpg' %}" type="image/jpeg">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
   <header class="topbar">
-    <a class="brand" href="{% url 'cvs:list' %}"><span class="brand-mark" aria-hidden="true">cv</span> CV Builder</a>
+    <a class="brand" href="{% url 'cvs:list' %}"><img class="brand-mark" src="{% static 'img/favicon.jpg' %}" alt="" width="28" height="28"> CV Builder</a>
     {% block topbar %}{% endblock %}
     {% if user.is_authenticated %}
       <div class="topbar-user">
