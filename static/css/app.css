@@ -178,6 +178,11 @@ input:disabled { opacity: .5; }
 
 /* ---------- list ---------- */
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
+.quota {
+  margin-left: .4rem; padding: .1rem .55rem; border-radius: 99px; background: var(--surface-2); color: var(--muted);
+  font-size: .8rem; font-weight: 600; vertical-align: middle;
+}
+.quota.full { background: var(--warn-soft); color: var(--warn); }
 .page-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 .page-actions.center { justify-content: center; }
 input[type=file] { font: inherit; padding: .4rem 0; }
@@ -237,7 +242,7 @@ input[type=file] { font: inherit; padding: .4rem 0; }
 .title-input:hover { border-color: var(--border) !important; }
 .title-input:focus { border-color: var(--primary) !important; }
 .select-sm { width: auto; padding: .3rem .5rem; font-size: .85rem; }
-.save-status { font-size: .82rem; color: var(--muted); white-space: nowrap; }
+.save-status { font-size: .82rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
 .save-status::before { content: "●"; margin-right: .35rem; color: var(--ok); }
 .save-status[data-kind=pending]::before { color: var(--warn); }
 .save-status[data-kind=error] { color: var(--danger); }

@@ -22,6 +22,7 @@ model failure simply produces fewer findings.
 """
 
 import asyncio
+import contextlib
 import functools
 import logging
 import re
@@ -269,6 +270,34 @@ async def suggest_rewrite(sem: asyncio.Semaphore, original: str, lang: str) -> s
         counts = Counter(fold(c) for c in valid)
         return min(valid, key=lambda c: (-counts[fold(c)], len(c)))
     return base + "." if fold(base) != fold(original.rstrip(" .")) else ""
+
+
+# --- Global limit of AI work -------------------------------------------------------------------
+
+class AIBusy(Exception):
+    """Raised when the server is already running as many AI requests as allowed."""
+
+
+_slots: dict[int, asyncio.Semaphore] = {}
+
+
+@contextlib.asynccontextmanager
+async def ai_slot(wait: float = 5.0):
+    """Limit AI requests running at once in this process (protects the model server).
+
+    Waits a few seconds for a free slot and raises ``AIBusy`` otherwise.
+    """
+    loop_id = id(asyncio.get_running_loop())
+    semaphore = _slots.setdefault(loop_id, asyncio.Semaphore(settings.CV_AI_MAX_JOBS))
+    try:
+        async with asyncio.timeout(wait):
+            await semaphore.acquire()
+    except TimeoutError:
+        raise AIBusy from None
+    try:
+        yield
+    finally:
+        semaphore.release()
 
 
 # --- Public API ----------------------------------------------------------------------------

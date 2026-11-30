@@ -36,7 +36,6 @@ from .textutils import EMAIL_RE, fold, split_keywords, words
 
 logger = logging.getLogger(__name__)
 
-MAX_PDF_BYTES = 5 * 1024 * 1024
 MAX_PAGES = 10
 
 
@@ -122,11 +121,34 @@ def _cells(line: str) -> list[str]:
 
 def extract_pdf(data: bytes) -> PdfContent:
     """Blocking: run it in a thread (see ``aextract_pdf``)."""
-    from pypdf import PdfReader
-    from pypdf.errors import PdfReadError
+    from pypdf import PdfReader, apply_configuration
 
     if not data.startswith(b"%PDF"):
         raise ImportError_("El archivo no es un PDF.")
+    with apply_configuration(**PYPDF_LIMITS):
+        return _extract_pdf(data, PdfReader)
+
+
+# Much stricter than pypdf's defaults (75 MB per stream): a CV never needs more, and it stops
+# decompression bombs early.
+PYPDF_LIMITS = {
+    "maximum_declared_stream_length": 20_000_000,
+    "zlib_maximum_output_length": 30_000_000,
+    "lzw_maximum_output_length": 30_000_000,
+    "run_length_maximum_output_length": 30_000_000,
+    "jbig2_maximum_output_length": 30_000_000,
+    "brotli_maximum_output_length": 30_000_000,
+    "array_based_stream_maximum_output_length": 30_000_000,
+    "image_maximum_buffer_size": 30_000_000,
+    "stream_decoding_work_maximum_length": 100_000_000,
+    "page_tree_maximum_page_entries": 1_000,
+    "embedded_files_maximum_count": 0,
+}
+
+
+def _extract_pdf(data: bytes, PdfReader) -> PdfContent:
+    from pypdf.errors import LimitReachedError
+
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
@@ -154,8 +176,11 @@ def extract_pdf(data: bytes) -> PdfContent:
         photo = extract_photo(reader)
     except ImportError_:
         raise
-    except (PdfReadError, ValueError, KeyError, TypeError, OSError) as exc:
-        logger.info("Unreadable PDF: %s", exc)
+    except LimitReachedError as exc:  # decompression bombs and other oversized structures
+        logger.warning("PDF rejected by resource limits: %s", exc)
+        raise ImportError_("El PDF es demasiado complejo o pesado para importarlo.") from exc
+    except Exception as exc:  # a malformed PDF must never become a server error
+        logger.info("Unreadable PDF: %s: %s", type(exc).__name__, exc)
         raise ImportError_("No se ha podido leer el PDF. ¿Está dañado?") from exc
     return PdfContent(lines=lines, links=links, photo=photo)
 
@@ -791,13 +816,21 @@ def _link_label(url: str) -> str:
 
 
 async def import_pdf(data: bytes, lang: str = "es") -> tuple[dict, ImportReport]:
-    if len(data) > MAX_PDF_BYTES:
-        raise ImportError_("El PDF ocupa más de 5 MB.")
+    if len(data) > settings.CV_MAX_PDF_BYTES:
+        raise ImportError_(f"El PDF ocupa más de {settings.CV_MAX_PDF_BYTES // (1024 * 1024)} MB.")
     content = await aextract_pdf(data)
     if len(" ".join(content.lines).split()) < 30:
         raise ImportError_("El PDF casi no tiene texto seleccionable. Si es un escaneo o una imagen, no se puede "
                            "importar (y tampoco lo leería bien un ATS).")
     parsed = parse_lines(content)
-    data, report = await build_cv_data(parsed, lang, use_ai=settings.AI_ENABLED)
+    data, report = None, None
+    if settings.AI_ENABLED:
+        try:
+            async with ai.ai_slot(wait=2.0):
+                data, report = await build_cv_data(parsed, lang, use_ai=True)
+        except ai.AIBusy:
+            pass
+    if data is None:  # AI disabled or busy: rules only
+        data, report = await build_cv_data(parsed, lang, use_ai=False)
     report.photo = content.photo
     return data, report

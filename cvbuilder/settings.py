@@ -47,6 +47,27 @@ AI_CONCURRENCY = int(os.environ.get("CV_AI_CONCURRENCY", "4"))
 # Allow visitors to create an account from the login page.
 ALLOW_SIGNUP = env_bool("CV_ALLOW_SIGNUP", True)
 
+# --- Abuse protection (see cvbuilder/limits.py) ---
+CV_MAX_CVS_PER_USER = int(os.environ.get("CV_MAX_CVS_PER_USER", "3"))
+CV_MAX_CV_BYTES = int(os.environ.get("CV_MAX_CV_BYTES", str(150 * 1024)))  # JSON content of one CV
+CV_MAX_PHOTO_BYTES = int(os.environ.get("CV_MAX_PHOTO_BYTES", str(1536 * 1024)))
+CV_MAX_PHOTO_SIDE = int(os.environ.get("CV_MAX_PHOTO_SIDE", "2000"))  # pixels
+CV_MAX_PDF_BYTES = int(os.environ.get("CV_MAX_PDF_BYTES", str(5 * 1024 * 1024)))
+CV_MAX_REQUEST_BYTES = int(os.environ.get("CV_MAX_REQUEST_BYTES", str(256 * 1024)))  # any other request
+CV_RATE_LIMITS = env_bool("CV_RATE_LIMITS", True)
+CV_AI_MAX_JOBS = int(os.environ.get("CV_AI_MAX_JOBS", "3"))  # AI requests running at once (whole server)
+
+# Bodies are capped before Django (BodySizeLimit), so they can stay in memory: nothing is written to disk.
+DATA_UPLOAD_MAX_MEMORY_SIZE = CV_MAX_REQUEST_BYTES
+FILE_UPLOAD_MAX_MEMORY_SIZE = CV_MAX_PDF_BYTES + 256 * 1024
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 200
+DATA_UPLOAD_MAX_NUMBER_FILES = 1
+
+CACHES = {
+    # Rate limit counters. Use a shared cache (Redis, Memcached) when running several worker processes.
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "cvbuilder"},
+}
+
 
 INSTALLED_APPS = [
     "daphne",
@@ -69,6 +90,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "cvbuilder.limits.RateLimitMiddleware",
     "cvbuilder.errors.NotFoundMiddleware",
 ]
 

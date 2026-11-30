@@ -3,12 +3,12 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <h1>Mis CVs</h1>
-    <p class="muted">Ten un CV base y duplícalo para adaptarlo a cada oferta.</p>
+    <h1>Mis CVs <span class="quota{% if at_quota %} full{% endif %}">{{ rows|length }} de {{ max_cvs }}</span></h1>
+    <p class="muted">{% if at_quota %}Has llegado al máximo de {{ max_cvs }} CVs: elimina uno para crear otro.{% else %}Ten un CV base y duplícalo para adaptarlo a cada oferta.{% endif %}</p>
   </div>
   <div class="page-actions">
-    <button class="btn" type="button" data-open-dialog="import-cv-dialog">Importar PDF</button>
-    <button class="btn btn-primary" type="button" data-open-dialog="new-cv-dialog">+ Nuevo CV</button>
+    <button class="btn" type="button" data-open-dialog="import-cv-dialog" {% if at_quota %}disabled{% endif %}>Importar PDF</button>
+    <button class="btn btn-primary" type="button" data-open-dialog="new-cv-dialog" {% if at_quota %}disabled{% endif %}>+ Nuevo CV</button>
   </div>
 </div>
 
@@ -29,7 +29,7 @@
           <a class="btn btn-sm btn-ghost" href="{% url 'cvs:preview' row.cv.pk %}" target="_blank" rel="noopener">Ver / PDF</a>
           {% if row.cv.is_public %}<a class="btn btn-sm btn-ghost" href="{% url 'public_preview' row.cv.public_slug %}" target="_blank" rel="noopener">Enlace público</a>{% endif %}
           <form method="post" action="{% url 'cvs:duplicate' row.cv.pk %}">
-            {% csrf_token %}<button class="btn btn-sm btn-ghost" type="submit">Duplicar</button>
+            {% csrf_token %}<button class="btn btn-sm btn-ghost" type="submit" {% if at_quota %}disabled title="Has llegado al máximo de CVs"{% endif %}>Duplicar</button>
           </form>
           <form method="post" action="{% url 'cvs:delete' row.cv.pk %}"
                 data-confirm="¿Eliminar «{{ row.cv.title }}»? No se puede deshacer.">
@@ -88,7 +88,7 @@
       de la IA para distinguir puestos, empresas y titulaciones{% endif %}. Después podrás revisarlo y mejorarlo en el
       editor. Funciona con PDFs con texto seleccionable (no con escaneos ni imágenes).</p>
     <label class="field">
-      <span>Archivo PDF (máx. 5 MB)</span>
+      <span>Archivo PDF (máx. {{ max_pdf_mb }} MB)</span>
       <input type="file" name="file" accept="application/pdf,.pdf" required>
     </label>
     <label class="field">

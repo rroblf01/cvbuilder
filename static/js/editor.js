@@ -89,6 +89,11 @@
           return;
         }
         dirty = true;
+        // Too large / invalid: retrying the same content would fail again; wait for the next edit.
+        if (err.status === 413 || err.status === 400) {
+          setStatus(err.message, "error");
+          return;
+        }
         setStatus(err.status === 401 ? err.message : "Error al guardar, reintentando…", "error");
         if (err.status !== 401) {
           saveTimer = setTimeout(save, retryDelay);

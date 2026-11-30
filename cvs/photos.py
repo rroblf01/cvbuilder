@@ -17,7 +17,6 @@ import zlib
 
 logger = logging.getLogger(__name__)
 
-MAX_PHOTO_BYTES = 2 * 1024 * 1024
 MAX_SIDE = 600
 MIN_SIDE = 90
 SIGNATURES = {
@@ -34,6 +33,54 @@ def sniff(data: bytes) -> str | None:
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     return None
+
+
+def image_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) read from the PNG / JPEG / WebP header, without decoding the image."""
+    try:
+        if data.startswith(b"\x89PNG\r\n\x1a\n") and data[12:16] == b"IHDR":
+            return struct.unpack(">II", data[16:24])
+        if data.startswith(b"\xff\xd8"):
+            pos = 2
+            while pos + 9 < len(data):
+                if data[pos] != 0xFF:
+                    return None
+                marker = data[pos + 1]
+                if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:  # markers without length
+                    pos += 2
+                    continue
+                length = struct.unpack(">H", data[pos + 2:pos + 4])[0]
+                if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                    height, width = struct.unpack(">HH", data[pos + 5:pos + 9])
+                    return width, height
+                pos += 2 + length
+            return None
+        if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            chunk = data[12:16]
+            if chunk == b"VP8 ":
+                width, height = struct.unpack("<HH", data[26:30])
+                return width & 0x3FFF, height & 0x3FFF
+            if chunk == b"VP8L":
+                bits = int.from_bytes(data[21:25], "little")
+                return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+            if chunk == b"VP8X":
+                return int.from_bytes(data[24:27], "little") + 1, int.from_bytes(data[27:30], "little") + 1
+    except (struct.error, IndexError):
+        return None
+    return None
+
+
+def validate_photo(data: bytes, max_bytes: int, max_side: int) -> tuple[str | None, str]:
+    """(content_type, error message). The content type is None when the photo is rejected."""
+    if not data or len(data) > max_bytes:
+        return None, f"La foto debe ocupar menos de {max_bytes // 1024} KB."
+    content_type = sniff(data)
+    if content_type is None:
+        return None, "Sube una imagen JPG, PNG o WebP."
+    size = image_size(data)
+    if size is None or not (16 <= size[0] <= max_side and 16 <= size[1] <= max_side):
+        return None, f"La foto debe medir como mucho {max_side}×{max_side} píxeles."
+    return content_type, ""
 
 
 def _png_chunk(kind: bytes, payload: bytes) -> bytes:
@@ -128,7 +175,9 @@ def extract_photo(reader) -> tuple[bytes, str] | None:
                 continue
             if image[1] == "image/png" and not _looks_like_photo(obj.get_data()[:30000:7]):
                 continue
-            if len(image[0]) <= MAX_PHOTO_BYTES:
+            from django.conf import settings
+
+            if validate_photo(image[0], settings.CV_MAX_PHOTO_BYTES, settings.CV_MAX_PHOTO_SIDE)[0]:
                 return image
     except Exception as exc:
         logger.info("Photo extraction failed: %s", exc)

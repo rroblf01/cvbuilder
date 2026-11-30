@@ -711,3 +711,134 @@ class FixTests(TestCase):
         response = await self.async_client.post(url, json.dumps({"finding": "summary:first-person"}),
                                                 content_type="application/json")
         self.assertEqual(response.status_code, 404)
+
+
+class LimitTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.user = User.objects.create_user("ana", password="clave-segura-123")
+
+    async def test_cv_quota(self):
+        await self.async_client.aforce_login(self.user)
+        for n in range(3):
+            await self.async_client.post(reverse("cvs:create"), {"title": f"CV {n}"})
+        self.assertEqual(await CV.objects.filter(owner=self.user).acount(), 3)
+        response = await self.async_client.post(reverse("cvs:create"), {"title": "Uno más"})
+        self.assertRedirects(response, reverse("cvs:list"), fetch_redirect_response=False)
+        first = await CV.objects.filter(owner=self.user).afirst()
+        await self.async_client.post(reverse("cvs:duplicate", args=[first.pk]))
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        upload = SimpleUploadedFile("cv.pdf", make_pdf(SAMPLE_CV_LINES), content_type="application/pdf")
+        await self.async_client.post(reverse("cvs:import"), {"file": upload})
+        self.assertEqual(await CV.objects.filter(owner=self.user).acount(), 3)
+        page = await self.async_client.get(reverse("cvs:list"))
+        self.assertContains(page, "3 de 3")
+
+    async def test_quota_holds_under_concurrent_requests(self):
+        from . import views
+
+        for n in range(3):
+            await CV.objects.acreate(owner=self.user, title=f"CV {n}", data={})
+        extra = CV.build(self.user, "Carrera", "chronological")  # passed the pre-check concurrently
+        self.assertFalse(await views._save_within_quota(extra))
+        self.assertEqual(await CV.objects.filter(owner=self.user).acount(), 3)
+
+    async def test_cv_size_limit(self):
+        cv = await CV.objects.acreate(owner=self.user, title="CV", data=initial_data("chronological"))
+        await self.async_client.aforce_login(self.user)
+        data = initial_data("chronological")
+        # 20 sections x 2 items x 5000 characters: every field is valid, the whole CV is too big.
+        data["sections"] = [{"type": "experience", "title": "Experiencia",
+                             "items": [{"bullets": "x" * 5000}, {"bullets": "y" * 5000}]} for _ in range(20)]
+        response = await self.async_client.post(
+            reverse("cvs:save", args=[cv.pk]), json.dumps({"version": cv.version, "data": data}),
+            content_type="application/json")
+        self.assertEqual(response.status_code, 413)
+
+    def test_image_size_and_photo_validation(self):
+        png = photos.encode_png(30, 20, 3, bytes(30 * 20 * 3))
+        self.assertEqual(photos.image_size(png), (30, 20))
+        jpeg = (b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+                b"\xff\xc0\x00\x11\x08\x01\x2c\x00\xc8\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01")
+        self.assertEqual(photos.image_size(jpeg), (200, 300))
+        webp = b"RIFF\x00\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00\x8f\x01\x00\x2b\x01\x00"
+        self.assertEqual(photos.image_size(webp), (400, 300))
+        huge = photos.encode_png(2100, 20, 1, bytes(2100 * 20))
+        self.assertIsNone(photos.validate_photo(huge, 1_000_000, 2000)[0])
+        self.assertIsNone(photos.validate_photo(png, 10, 2000)[0])
+        self.assertEqual(photos.validate_photo(png, 1_000_000, 2000)[0], "image/png")
+
+    async def test_body_size_limit_middleware(self):
+        from cvbuilder.limits import BodySizeLimit
+
+        called = []
+
+        async def inner(scope, receive, send):
+            called.append(True)
+            while True:  # read like Django does
+                message = await receive()
+                if message["type"] == "http.disconnect" or not message.get("more_body"):
+                    break
+
+        sent = []
+
+        async def send(message):
+            sent.append(message)
+
+        app = BodySizeLimit(inner)
+        scope = {"type": "http", "path": "/1/guardar/", "headers": [(b"content-length", b"999999999")]}
+        await app(scope, None, send)
+        self.assertEqual((called, sent[0]["status"]), ([], 413))
+
+        # Without Content-Length (chunked): counted while streaming.
+        chunks = iter([{"type": "http.request", "body": b"x" * 200_000, "more_body": True},
+                       {"type": "http.request", "body": b"x" * 200_000, "more_body": False}])
+
+        async def receive():
+            return next(chunks)
+
+        sent.clear()
+        await app({"type": "http", "path": "/1/guardar/", "headers": []}, receive, send)
+        self.assertEqual(sent[0]["status"], 413)
+
+    @override_settings(CV_RATE_LIMITS=True)
+    async def test_login_rate_limits(self):
+        url = reverse("accounts:login")
+        statuses = [(await self.async_client.post(url, {"username": "ana", "password": "mal"})).status_code
+                    for _ in range(11)]
+        self.assertEqual(statuses[:10], [400] * 10)
+        self.assertEqual(statuses[10], 429)  # 10 attempts per username
+        statuses = [(await self.async_client.post(url, {"username": f"u{n}", "password": "x"})).status_code
+                    for n in range(10)]
+        self.assertEqual(statuses[-1], 429)  # 20 attempts per IP
+
+    async def test_ai_busy(self):
+        with override_settings(CV_AI_MAX_JOBS=1):
+            ai._slots.clear()
+            async with ai.ai_slot():
+                with self.assertRaises(ai.AIBusy):
+                    async with ai.ai_slot(wait=0.05):
+                        pass
+        ai._slots.clear()
+
+
+@override_settings(AI_ENABLED=False)
+class MaliciousPdfTests(TestCase):
+    async def test_decompression_bomb_is_rejected(self):
+        import zlib
+
+        bomb = zlib.compress(b" " * 40_000_000, 9)  # ~40 KB that inflate to 40 MB (limit: 30 MB)
+        base = make_pdf(SAMPLE_CV_LINES)
+        start = base.index(b"4 0 obj")
+        end = base.index(b"endobj", start) + 6
+        pdf = (base[:start] + b"4 0 obj\n<< /Length " + str(len(bomb)).encode() + b" /Filter /FlateDecode >>\n"
+               b"stream\n" + bomb + b"\nendstream\nendobj" + base[end:])
+        with self.assertRaisesMessage(importer.ImportError_, "demasiado complejo"):
+            await importer.import_pdf(pdf)
+
+    async def test_garbage_is_rejected_without_server_error(self):
+        with self.assertRaises(importer.ImportError_):
+            await importer.import_pdf(b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 9 0 R >> endobj")

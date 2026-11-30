@@ -29,7 +29,6 @@ from .schema import normalize
 from .structures import STRUCTURES, editor_catalog
 from .textutils import cv_plain_text, fold
 
-MAX_CVS_PER_USER = 50
 logger = logging.getLogger(__name__)
 
 
@@ -62,6 +61,30 @@ def _photo_url(cv: CV) -> str:
     return f"{reverse('cvs:photo', args=[cv.pk])}?v={cv.updated_at.timestamp():.0f}" if cv.has_photo else ""
 
 
+def _too_big(data: dict) -> bool:
+    return len(json.dumps(data, ensure_ascii=False).encode()) > settings.CV_MAX_CV_BYTES
+
+
+def _quota_message() -> str:
+    return (f"Puedes tener como máximo {settings.CV_MAX_CVS_PER_USER} CVs. Elimina uno para crear otro "
+            "(o duplica y edita uno existente).")
+
+
+async def _at_quota(user) -> bool:
+    return await CV.objects.filter(owner=user).acount() >= settings.CV_MAX_CVS_PER_USER
+
+
+async def _save_within_quota(cv: CV) -> bool:
+    """Save a new CV; undo it if concurrent requests pushed the user over the quota."""
+    await cv.asave()
+    newest = [pk async for pk in CV.objects.filter(owner_id=cv.owner_id).order_by("created_at", "pk")
+              .values_list("pk", flat=True)]
+    if cv.pk in newest[settings.CV_MAX_CVS_PER_USER:]:
+        await CV.objects.filter(pk=cv.pk).adelete()
+        return False
+    return True
+
+
 async def _get_cv(request, pk: int) -> CV:
     user = await request.auser()
     return await aget_object_or_404(CV, pk=pk, owner=user)
@@ -84,15 +107,18 @@ async def cv_list(request):
                                                                   "public_slug")]
     rows = [{"cv": cv, "score": checks.review(cv.data, cv.language)["score"],
              "name": cv.data.get("personal", {}).get("full_name", "")} for cv in cvs]
-    return await arender(request, "cvs/list.html", {"rows": rows, "structures": STRUCTURES})
+    return await arender(request, "cvs/list.html", {
+        "rows": rows, "structures": STRUCTURES, "max_cvs": settings.CV_MAX_CVS_PER_USER,
+        "at_quota": len(rows) >= settings.CV_MAX_CVS_PER_USER,
+        "max_pdf_mb": settings.CV_MAX_PDF_BYTES // (1024 * 1024)})
 
 
 @login_required
 @require_POST
 async def cv_create(request):
     user = await request.auser()
-    if await CV.objects.filter(owner=user).acount() >= MAX_CVS_PER_USER:
-        messages.error(request, f"Has alcanzado el máximo de {MAX_CVS_PER_USER} CVs.")
+    if await _at_quota(user):
+        messages.error(request, _quota_message())
         return redirect("cvs:list")
     structure = request.POST.get("structure", "chronological")
     if structure not in STRUCTURES:
@@ -104,7 +130,9 @@ async def cv_create(request):
     if full_name:
         cv.data["personal"]["full_name"] = full_name
     cv.data["personal"]["email"] = user.email or ""
-    await cv.asave()
+    if not await _save_within_quota(cv):
+        messages.error(request, _quota_message())
+        return redirect("cvs:list")
     return redirect("cvs:edit", pk=cv.pk)
 
 
@@ -113,13 +141,15 @@ async def cv_create(request):
 async def cv_duplicate(request, pk: int):
     cv = await _get_cv(request, pk)
     user = await request.auser()
-    if await CV.objects.filter(owner=user).acount() >= MAX_CVS_PER_USER:
-        messages.error(request, f"Has alcanzado el máximo de {MAX_CVS_PER_USER} CVs.")
+    if await _at_quota(user):
+        messages.error(request, _quota_message())
         return redirect("cvs:list")
     source_photo = await CV.objects.defer(None).only("photo", "photo_type").aget(pk=cv.pk)
     clone = CV(owner=user, title=f"{cv.title} (copia)"[:120], structure=cv.structure, language=cv.language,
                data=copy.deepcopy(cv.data), photo=source_photo.photo, photo_type=source_photo.photo_type)
-    await clone.asave()
+    if not await _save_within_quota(clone):
+        messages.error(request, _quota_message())
+        return redirect("cvs:list")
     messages.success(request, "CV duplicado. Adáptalo a la nueva oferta.")
     return redirect("cvs:edit", pk=clone.pk)
 
@@ -166,6 +196,11 @@ async def cv_save(request, pk: int):
         return JsonResponse({"error": "invalid", "detail": "Algún dato no es válido y no se ha guardado. Recarga la "
                                                           "página; si se repite, revisa el último cambio."},
                             status=400)
+    if _too_big(data):
+        return JsonResponse({"error": "too_large",
+                             "detail": f"El CV supera el tamaño máximo ({settings.CV_MAX_CV_BYTES // 1024} KB de "
+                                       "texto). Acorta alguna sección; el último cambio no se ha guardado."},
+                            status=413)
     title = str(body.get("title") or "").strip()[:120] or "CV sin título"
     language = body.get("language") if body.get("language") in ("es", "en") else "es"
 
@@ -214,7 +249,12 @@ async def ai_review(request, pk: int):
     if not settings.AI_ENABLED:
         return JsonResponse({"error": "La IA está desactivada en este servidor."}, status=503)
     cv = await _get_cv(request, pk)
-    result = await ai.review_cv(cv.data, cv.language)
+    try:
+        async with ai.ai_slot():
+            result = await ai.review_cv(cv.data, cv.language)
+    except ai.AIBusy:
+        return JsonResponse({"error": "busy", "detail": "La IA está atendiendo muchas peticiones ahora mismo. "
+                                                     "Inténtalo de nuevo en unos segundos."}, status=503)
     return JsonResponse({"checked": result.checked, "error": result.error,
                          "findings": [asdict(f) for f in result.findings]})
 
@@ -227,7 +267,13 @@ async def ai_offer(request, pk: int):
     offer = cv.data.get("target", {}).get("offer", "").strip()
     if len(offer) < 40:
         return JsonResponse({"error": "Pega primero el texto de la oferta (al menos un par de frases)."}, status=400)
-    ai_keywords = await ai.extract_keywords(offer) if settings.AI_ENABLED else []
+    ai_keywords = []
+    if settings.AI_ENABLED:
+        try:
+            async with ai.ai_slot():
+                ai_keywords = await ai.extract_keywords(offer)
+        except ai.AIBusy:
+            pass  # the rule-based keywords still work
     merged = keywords.merge_keywords(ai_keywords, offer)
     result = keywords.match(cv_plain_text(cv.data), merged)
     headline = cv.data.get("personal", {}).get("headline", "")
@@ -242,7 +288,7 @@ def _read_upload(request) -> tuple[bytes | None, str]:
     upload = request.FILES.get("file")
     if upload is None:
         return None, ""
-    if upload.size > importer.MAX_PDF_BYTES:
+    if upload.size > settings.CV_MAX_PDF_BYTES:
         return b"", upload.name
     return upload.read(), upload.name
 
@@ -252,8 +298,8 @@ def _read_upload(request) -> tuple[bytes | None, str]:
 async def cv_import(request):
     """Create a CV from an uploaded PDF."""
     user = await request.auser()
-    if await CV.objects.filter(owner=user).acount() >= MAX_CVS_PER_USER:
-        messages.error(request, f"Has alcanzado el máximo de {MAX_CVS_PER_USER} CVs.")
+    if await _at_quota(user):
+        messages.error(request, _quota_message())
         return redirect("cvs:list")
     data, filename = await sync_to_async(_read_upload, thread_sensitive=False)(request)
     if data is None:
@@ -262,7 +308,7 @@ async def cv_import(request):
     language = request.POST.get("language") if request.POST.get("language") in ("es", "en") else "es"
     try:
         if not data:
-            raise importer.ImportError_("El PDF ocupa más de 5 MB.")
+            raise importer.ImportError_(f"El PDF ocupa más de {settings.CV_MAX_PDF_BYTES // (1024 * 1024)} MB.")
         cv_data, report = await importer.import_pdf(data, language)
         cv_data = normalize(cv_data)
     except importer.ImportError_ as exc:
@@ -274,7 +320,12 @@ async def cv_import(request):
             data=cv_data)
     if report.photo:
         cv.photo, cv.photo_type = report.photo
-    await cv.asave()
+    if _too_big(cv_data):
+        messages.error(request, "El CV del PDF es demasiado largo para importarlo.")
+        return redirect("cvs:list")
+    if not await _save_within_quota(cv):
+        messages.error(request, _quota_message())
+        return redirect("cvs:list")
 
     labels = {"experience": ("experiencia", "experiencias"), "education": ("formación", "formaciones"),
               "certifications": ("certificación", "certificaciones"), "projects": ("proyecto", "proyectos"),
@@ -307,7 +358,7 @@ async def cv_photo(request, pk: int):
 def _read_photo_upload(request) -> bytes | None:
     """Blocking: parse the multipart body and read the file."""
     upload = request.FILES.get("photo")
-    if upload is None or upload.size > photos.MAX_PHOTO_BYTES:
+    if upload is None or upload.size > settings.CV_MAX_PHOTO_BYTES:
         return None
     return upload.read()
 
@@ -318,9 +369,9 @@ def _read_photo_upload(request) -> bytes | None:
 async def cv_photo_upload(request, pk: int):
     cv = await _get_cv(request, pk)
     data = await sync_to_async(_read_photo_upload, thread_sensitive=False)(request)
-    content_type = photos.sniff(data or b"")
-    if not data or content_type is None:
-        return JsonResponse({"error": "Sube una imagen JPG, PNG o WebP de menos de 2 MB."}, status=400)
+    content_type, error = photos.validate_photo(data or b"", settings.CV_MAX_PHOTO_BYTES, settings.CV_MAX_PHOTO_SIDE)
+    if content_type is None:
+        return JsonResponse({"error": "invalid_photo", "detail": error}, status=400)
     now = timezone.now()
     await CV.objects.filter(pk=cv.pk).aupdate(photo=data, photo_type=content_type, updated_at=now)
     cv.photo_type, cv.updated_at = content_type, now
@@ -407,8 +458,11 @@ async def ai_fix(request, pk: int):
         return JsonResponse({"changes": [], "ai_used": False,
                              "note": "Este punto necesita información que solo tú conoces."})
     try:
-        async with asyncio.timeout(settings.AI_TIMEOUT):
+        async with ai.ai_slot(), asyncio.timeout(settings.AI_TIMEOUT):
             proposal = await fixes.propose(asdict(finding), cv.data, cv.language)
+    except ai.AIBusy:
+        return JsonResponse({"error": "busy", "detail": "La IA está atendiendo muchas peticiones ahora mismo. "
+                                                     "Inténtalo de nuevo en unos segundos."}, status=503)
     except TimeoutError:
         return JsonResponse({"error": "timeout", "detail": "La IA ha tardado demasiado. Inténtalo de nuevo."},
                             status=504)

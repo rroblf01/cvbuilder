@@ -77,6 +77,14 @@ All settings come from environment variables:
 | `CV_AI_TIMEOUT` | `45` | Seconds allowed for a whole AI review. |
 | `CV_AI_CONCURRENCY` | `4` | Parallel requests to the model per review. |
 | `CV_ALLOW_SIGNUP` | `1` | Set to `0` to disable public registration. |
+| `CV_MAX_CVS_PER_USER` | `3` | CVs per account. |
+| `CV_MAX_CV_BYTES` | `153600` | Maximum size of one CV's content (JSON). |
+| `CV_MAX_PHOTO_BYTES` | `1572864` | Maximum photo size (bytes). |
+| `CV_MAX_PHOTO_SIDE` | `2000` | Maximum photo width/height (pixels). |
+| `CV_MAX_PDF_BYTES` | `5242880` | Maximum PDF size for imports. |
+| `CV_MAX_REQUEST_BYTES` | `262144` | Maximum body of any other request. |
+| `CV_RATE_LIMITS` | `1` | Per IP / per user request limits (429). |
+| `CV_AI_MAX_JOBS` | `3` | AI requests running at once in the whole server. |
 
 ## Production
 
@@ -86,6 +94,10 @@ uv run manage.py migrate
 uv run manage.py collectstatic --noinput
 uv run daphne -b 0.0.0.0 -p 8000 cvbuilder.asgi:application
 ```
+
+Run Daphne with `--proxy-headers` behind a reverse proxy, so rate limits see
+the real client IP. The rate limit counters live in Django's cache (per
+process by default): with several worker processes configure a shared cache.
 
 Static files are served by [WhiteSnout](https://pypi.org/project/whitesnout/)
 from `staticfiles/static/`, with hashed file names (`ManifestStaticFilesStorage`)
@@ -141,6 +153,20 @@ achievement lines, grounded skill and profession extraction); the rest
 rule-based. Rewrites are rejected if they drop any content word of the
 original. Recommendations that need information only the user has (phone,
 dates…) do not offer a fix.
+
+### Abuse protection (`cvbuilder/limits.py`)
+
+- **Request size** is checked in an ASGI middleware *before* Django, which
+  otherwise reads (and spools to disk) the whole body first. Oversized bodies
+  get a 413 immediately, with or without `Content-Length`.
+- **Quotas**: CVs per user (safe against concurrent requests), size of a CV,
+  photo size and dimensions (read from the image header, never decoded).
+- **Rate limits** per IP or user on login (also per username), sign-up, admin
+  login, AI, import, saving, photo, sharing and public pages.
+- **AI**: a global cap of concurrent AI jobs protects the model server.
+- **PDF**: pypdf runs with much stricter decompression limits than its
+  defaults (decompression bombs are rejected) and any parsing error becomes a
+  user-facing message, never a server error.
 
 ### Not found pages (`cvbuilder/errors.py`)
 

@@ -18,8 +18,11 @@ django_application = get_asgi_application()
 from django.conf import settings  # noqa: E402
 from whitesnout.django import get_static_application  # noqa: E402
 
+from cvbuilder.limits import BodySizeLimit  # noqa: E402
+
 application = get_static_application(
-    django_application,
+    # Request bodies are size-checked before Django reads them.
+    BodySizeLimit(django_application),
     use_finders=settings.DEBUG,
     directory=str(Path(settings.STATIC_ROOT).parent),
     # Development: never cache, so CSS/JS edits show up on reload.

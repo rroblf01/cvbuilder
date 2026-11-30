@@ -7,6 +7,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
 
 from cvbuilder.asyncutils import amake_password, arender, avalidate_password
+from cvbuilder.limits import rate_limited, too_many_requests
 
 from .forms import LoginForm, SignupForm
 
@@ -28,6 +29,10 @@ async def login_view(request):
     error = None
     form = LoginForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
+        username = form.cleaned_data["username"].lower()
+        # Per account (the middleware also limits per IP): slows down password guessing on one user.
+        if settings.CV_RATE_LIMITS and await rate_limited("login-user", username, 10, 15 * 60):
+            return too_many_requests(request, "Demasiados intentos para este usuario. Espera 15 minutos.")
         user = await aauthenticate(request, username=form.cleaned_data["username"],
                                    password=form.cleaned_data["password"])
         if user is not None:
