@@ -1,0 +1,19 @@
+from django.urls import path
+
+from . import views
+
+app_name = "cvs"
+
+urlpatterns = [
+    path("", views.cv_list, name="list"),
+    path("nuevo/", views.cv_create, name="create"),
+    path("<int:pk>/", views.cv_edit, name="edit"),
+    path("<int:pk>/guardar/", views.cv_save, name="save"),
+    path("<int:pk>/duplicar/", views.cv_duplicate, name="duplicate"),
+    path("<int:pk>/eliminar/", views.cv_delete, name="delete"),
+    path("<int:pk>/vista/", views.cv_preview, name="preview"),
+    path("<int:pk>/texto/", views.cv_text, name="text"),
+    path("<int:pk>/exportar/", views.cv_export, name="export"),
+    path("<int:pk>/ia/revisar/", views.ai_review, name="ai_review"),
+    path("<int:pk>/ia/oferta/", views.ai_offer, name="ai_offer"),
+]

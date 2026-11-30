@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ cv.title }}{% endblock %}
+{% block body_class %}editor-page{% endblock %}
+{% block main_class %}editor-layout{% endblock %}
+{% block topbar %}
+  <div class="editor-toolbar">
+    <a class="btn btn-ghost btn-sm" href="{% url 'cvs:list' %}">← Mis CVs</a>
+    <input id="cv-title" class="title-input" type="text" maxlength="120" aria-label="Nombre interno del CV">
+    <select id="cv-language" class="select-sm" aria-label="Idioma del CV">
+      <option value="es">Español</option>
+      <option value="en">English</option>
+    </select>
+    <span id="save-status" class="save-status" role="status" aria-live="polite">Guardado</span>
+  </div>
+{% endblock %}
+{% block content %}
+<div id="conflict-banner" class="banner banner-error" hidden>
+  <span>Este CV se ha modificado en otra pestaña. Tus últimos cambios no se han guardado.</span>
+  <button class="btn btn-sm" type="button" id="reload-btn">Recargar</button>
+</div>
+
+<section class="editor-pane" aria-label="Editor">
+  <div id="editor"></div>
+  <div class="add-section">
+    <label for="add-section-type" class="muted small">Añadir sección</label>
+    <select id="add-section-type"></select>
+    <button type="button" class="btn btn-sm" id="add-section-btn">Añadir</button>
+  </div>
+</section>
+
+<aside class="side-pane" aria-label="Ayuda">
+  <nav class="tabs" role="tablist">
+    <button role="tab" class="tab active" data-tab="tips" aria-selected="true">Recomendaciones</button>
+    <button role="tab" class="tab" data-tab="preview" aria-selected="false">Vista previa</button>
+    <button role="tab" class="tab" data-tab="offer" aria-selected="false">Oferta</button>
+    {% if ai_enabled %}<button role="tab" class="tab" data-tab="ai" aria-selected="false">Revisión IA</button>{% endif %}
+  </nav>
+
+  <div class="tab-panel" data-panel="tips">
+    <div class="score-box">
+      <div class="score-ring" id="score-ring"><span id="score-value">–</span></div>
+      <div>
+        <strong>Preparación para ATS e IA</strong>
+        <p class="muted small">Se recalcula cada vez que se guarda. Son recomendaciones: aplica las que tengan sentido
+          para ti e ignora el resto.</p>
+      </div>
+    </div>
+    <label class="toggle small"><input type="checkbox" id="show-dismissed"> Mostrar ignoradas</label>
+    <ul id="findings" class="findings"></ul>
+    <details class="guide">
+      <summary>Guía: CVs en la era de los reclutadores con IA</summary>
+      <ul id="guide" class="findings"></ul>
+    </details>
+  </div>
+
+  <div class="tab-panel" data-panel="preview" hidden>
+    <div class="preview-actions">
+      <a class="btn btn-sm" href="{% url 'cvs:preview' cv.pk %}" target="_blank" rel="noopener">Abrir / Imprimir PDF</a>
+      <a class="btn btn-sm btn-ghost" href="{% url 'cvs:text' cv.pk %}" target="_blank" rel="noopener"
+         title="Así extrae el texto un ATS">Ver como texto (ATS)</a>
+      <a class="btn btn-sm btn-ghost" href="{% url 'cvs:export' cv.pk %}">Exportar JSON</a>
+    </div>
+    <iframe id="preview-frame" class="preview-frame" title="Vista previa del CV" data-src="{% url 'cvs:preview' cv.pk %}"></iframe>
+  </div>
+
+  <div class="tab-panel" data-panel="offer" hidden>
+    <p class="muted small">Pega la oferta a la que quieres aplicar. Comprobamos qué palabras clave del puesto
+      aparecen en tu CV, como hacen los ATS y las IAs de cribado.</p>
+    <textarea id="offer-text" rows="9" placeholder="Pega aquí la descripción de la oferta…"></textarea>
+    <button type="button" class="btn btn-primary btn-sm" id="offer-btn">Analizar oferta</button>
+    <div id="offer-result" class="offer-result"></div>
+  </div>
+
+  {% if ai_enabled %}
+  <div class="tab-panel" data-panel="ai" hidden>
+    <p class="muted small">Un modelo de IA pequeño revisa tu perfil y tus logros con preguntas concretas. Puede
+      equivocarse: tómalo como una segunda opinión y revisa cualquier sugerencia antes de aplicarla.</p>
+    <button type="button" class="btn btn-primary btn-sm" id="ai-btn">Revisar con IA</button>
+    <div id="ai-result" class="ai-result"></div>
+  </div>
+  {% endif %}
+</aside>
+
+{{ catalog|json_script:"catalog-data" }}
+{{ initial|json_script:"cv-data" }}
+<div id="urls" hidden
+     data-save="{% url 'cvs:save' cv.pk %}"
+     data-ai-review="{% url 'cvs:ai_review' cv.pk %}"
+     data-ai-offer="{% url 'cvs:ai_offer' cv.pk %}"></div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/editor.js' %}"></script>{% endblock %}

@@ -1,0 +1,20 @@
+"""
+ASGI config for cvbuilder project.
+
+Static files are served by WhiteSnout, an ASGI-native static file server.
+In development (DEBUG) files are resolved through Django's staticfiles
+finders, so ``collectstatic`` is only needed for production.
+"""
+
+import os
+
+from django.core.asgi import get_asgi_application
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "cvbuilder.settings")
+
+django_application = get_asgi_application()
+
+from django.conf import settings  # noqa: E402
+from whitesnout.django import get_static_application  # noqa: E402
+
+application = get_static_application(django_application, use_finders=settings.DEBUG)

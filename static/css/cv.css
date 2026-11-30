@@ -1,0 +1,60 @@
+/* Printable CV: one column, real text, standard fonts. Readable by ATS parsers. */
+@page { size: A4; margin: 16mm 16mm 18mm; }
+
+* { box-sizing: border-box; }
+html { background: #e9ebef; }
+body {
+  margin: 0;
+  font-family: Calibri, Carlito, "Segoe UI", Arial, Helvetica, sans-serif;
+  font-size: 10.5pt;
+  line-height: 1.4;
+  color: #1a1a1a;
+}
+a { color: #1f4fbf; text-decoration: none; }
+
+.print-bar {
+  position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+  padding: .5rem 1rem; background: #1c2230; color: #fff; font-family: system-ui, sans-serif; font-size: 13px;
+}
+.print-bar button {
+  font: inherit; font-weight: 600; padding: .35rem .9rem; border: 0; border-radius: 6px; background: #2f5bea;
+  color: #fff; cursor: pointer;
+}
+
+.cv {
+  max-width: 210mm; min-height: 297mm; margin: 1.5rem auto; padding: 16mm; background: #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, .12);
+}
+.cv-header { margin-bottom: 10pt; }
+.cv-header h1 { font-size: 22pt; margin: 0; letter-spacing: .01em; }
+.headline { font-size: 12pt; color: #333; margin: 2pt 0 4pt; font-weight: 600; }
+.contact { margin: 0; color: #333; }
+.contact > * + *::before { content: " | "; color: #888; }
+
+.cv-section { margin-top: 11pt; }
+.cv-section h2 {
+  font-size: 11.5pt; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 5pt;
+  padding-bottom: 2pt; border-bottom: 1.2pt solid #1a1a1a;
+}
+.cv-section p { margin: 0 0 4pt; }
+.entry { margin-bottom: 8pt; break-inside: avoid; }
+.entry-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.entry h3 { font-size: 11pt; margin: 0; }
+.entry .org { font-weight: 600; color: #333; }
+.dates { white-space: nowrap; color: #444; font-size: 10pt; }
+.meta { color: #555; margin: 0 0 2pt; font-size: 10pt; }
+.entry ul, .skills { margin: 2pt 0 0; padding-left: 14pt; }
+.entry li { margin-bottom: 1.5pt; }
+.skills { list-style: none; padding-left: 0; }
+.skills li { margin-bottom: 2pt; }
+
+@media print {
+  html { background: #fff; }
+  .no-print { display: none !important; }
+  .cv { margin: 0; padding: 0; box-shadow: none; max-width: none; min-height: 0; }
+  a { color: #1a1a1a; }
+}
+@media (max-width: 800px) {
+  .cv { margin: 0; padding: 1.25rem; min-height: 0; }
+  .entry-head { flex-direction: column; gap: 0; }
+}

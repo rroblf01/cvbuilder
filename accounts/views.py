@@ -1,0 +1,72 @@
+from django.conf import settings
+from django.contrib.auth import aauthenticate, alogin, alogout, get_user_model
+from django.http import Http404
+from django.shortcuts import redirect
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_http_methods, require_POST
+
+from cvbuilder.asyncutils import amake_password, arender, avalidate_password
+
+from .forms import LoginForm, SignupForm
+
+
+def _safe_next(request) -> str:
+    target = request.POST.get("next") or request.GET.get("next") or ""
+    if target and url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()},
+                                                   require_https=request.is_secure()):
+        return target
+    return settings.LOGIN_REDIRECT_URL
+
+
+@require_http_methods(["GET", "POST"])
+async def login_view(request):
+    user = await request.auser()
+    if user.is_authenticated:
+        return redirect(_safe_next(request))
+
+    error = None
+    form = LoginForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        user = await aauthenticate(request, username=form.cleaned_data["username"],
+                                   password=form.cleaned_data["password"])
+        if user is not None:
+            await alogin(request, user)
+            return redirect(_safe_next(request))
+        error = "Usuario o contraseña incorrectos."
+
+    return await arender(request, "accounts/login.html",
+                         {"form": form, "error": error, "next": request.GET.get("next", "")},
+                         status=400 if error else 200)
+
+
+@require_http_methods(["GET", "POST"])
+async def signup_view(request):
+    if not settings.ALLOW_SIGNUP:
+        raise Http404
+    user = await request.auser()
+    if user.is_authenticated:
+        return redirect(settings.LOGIN_REDIRECT_URL)
+
+    form = SignupForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        User = get_user_model()
+        new_user = form.build_unsaved_user()
+        if await User.objects.filter(username__iexact=new_user.username).aexists():
+            form.add_error("username", "Ese nombre de usuario ya existe.")
+        else:
+            password = form.cleaned_data["password1"]
+            for message in await avalidate_password(password, new_user):
+                form.add_error("password1", message)
+        if not form.errors:
+            new_user.password = await amake_password(password)
+            await new_user.asave()
+            await alogin(request, new_user, backend="django.contrib.auth.backends.ModelBackend")
+            return redirect(settings.LOGIN_REDIRECT_URL)
+
+    return await arender(request, "accounts/signup.html", {"form": form})
+
+
+@require_POST
+async def logout_view(request):
+    await alogout(request)
+    return redirect(settings.LOGOUT_REDIRECT_URL)

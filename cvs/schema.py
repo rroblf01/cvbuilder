@@ -1,0 +1,112 @@
+"""
+Validation of the CV document sent by the editor.
+
+The CV is stored as JSON. Every autosave goes through these models so that
+only known fields, bounded sizes and safe URLs reach the database.
+"""
+
+import re
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+from .structures import SECTION_TYPES, new_id
+
+ShortText = Annotated[str, StringConstraints(strip_whitespace=False, max_length=200)]
+LongText = Annotated[str, StringConstraints(max_length=5000)]
+MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+SAFE_URL_RE = re.compile(r"^(https?://|mailto:)", re.IGNORECASE)
+
+
+def _clean_url(value: str) -> str:
+    value = (value or "").strip()
+    if not value:
+        return ""
+    if not SAFE_URL_RE.match(value):
+        # Accept "linkedin.com/in/x" style input but never javascript: or data: URLs.
+        if re.match(r"^[a-z][a-z0-9+.-]*:", value, re.IGNORECASE):
+            return ""
+        value = "https://" + value
+    return value
+
+
+class Base(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+
+class Link(Base):
+    label: ShortText = ""
+    url: ShortText = ""
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, value: str) -> str:
+        return _clean_url(value)
+
+
+class Personal(Base):
+    full_name: ShortText = ""
+    headline: ShortText = ""
+    email: ShortText = ""
+    phone: ShortText = ""
+    location: ShortText = ""
+    links: list[Link] = Field(default_factory=list, max_length=8)
+
+
+class Item(Base):
+    id: Annotated[str, StringConstraints(max_length=32)] = Field(default_factory=new_id)
+    # experience / education / generic
+    role: ShortText = ""
+    organization: ShortText = ""
+    degree: ShortText = ""
+    institution: ShortText = ""
+    location: ShortText = ""
+    start: str = ""
+    end: str = ""
+    current: bool = False
+    bullets: LongText = ""
+    # skills / projects / certifications / languages / custom
+    name: ShortText = ""
+    keywords: Annotated[str, StringConstraints(max_length=1000)] = ""
+    language: ShortText = ""
+    level: ShortText = ""
+    url: ShortText = ""
+    issuer: ShortText = ""
+    title: ShortText = ""
+    subtitle: ShortText = ""
+
+    @field_validator("start", "end")
+    @classmethod
+    def _month(cls, value: str) -> str:
+        value = (value or "").strip()
+        return value if MONTH_RE.match(value) else ""
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, value: str) -> str:
+        return _clean_url(value)
+
+
+class Section(Base):
+    id: Annotated[str, StringConstraints(max_length=32)] = Field(default_factory=new_id)
+    type: Literal[tuple(SECTION_TYPES)]  # type: ignore[valid-type]
+    title: ShortText = ""
+    hidden: bool = False
+    text: LongText = ""
+    items: list[Item] = Field(default_factory=list, max_length=50)
+
+
+class Target(Base):
+    offer: Annotated[str, StringConstraints(max_length=15000)] = ""
+
+
+class CVData(Base):
+    personal: Personal = Field(default_factory=Personal)
+    sections: list[Section] = Field(default_factory=list, max_length=20)
+    target: Target = Field(default_factory=Target)
+    dismissed: list[Annotated[str, StringConstraints(max_length=80)]] = Field(default_factory=list, max_length=200)
+
+
+def normalize(data: dict) -> dict:
+    """Validate and return a clean dict ready to be stored."""
+    return CVData.model_validate(data).model_dump()

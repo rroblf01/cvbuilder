@@ -1,0 +1,67 @@
+{% load static cv_tags %}<!doctype html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ data.personal.full_name|default:cv.title }}</title>
+  <link rel="stylesheet" href="{% static 'css/cv.css' %}">
+</head>
+<body>
+  <div class="print-bar no-print">
+    <span>Formato de una columna, legible por ATS. Usa «Guardar como PDF» al imprimir.</span>
+    <button type="button" id="print-btn">Imprimir / PDF</button>
+  </div>
+  <article class="cv">
+    <header class="cv-header">
+      <h1>{{ data.personal.full_name|default:"Tu nombre" }}</h1>
+      {% if data.personal.headline %}<p class="headline">{{ data.personal.headline }}</p>{% endif %}
+      <p class="contact">
+        {% if data.personal.email %}<a href="mailto:{{ data.personal.email }}">{{ data.personal.email }}</a>{% endif %}
+        {% if data.personal.phone %}<span>{{ data.personal.phone }}</span>{% endif %}
+        {% if data.personal.location %}<span>{{ data.personal.location }}</span>{% endif %}
+        {% for link in data.personal.links %}{% if link.url %}<a href="{{ link.url }}">{{ link.label|default:link.url }}</a>{% endif %}{% endfor %}
+      </p>
+    </header>
+
+    {% for section in data.sections %}{% if not section.hidden %}
+      <section class="cv-section" id="s-{{ section.id }}">
+        <h2>{{ section.title }}</h2>
+        {% if section.type == "summary" %}
+          {% for paragraph in section.text|as_lines %}<p>{{ paragraph }}</p>{% endfor %}
+        {% elif section.type == "skills" %}
+          <ul class="skills">
+            {% for item in section.items %}{% if item.keywords %}
+              <li>{% if item.name %}<strong>{{ item.name }}:</strong> {% endif %}{{ item.keywords|as_keywords|join:", " }}</li>
+            {% endif %}{% endfor %}
+          </ul>
+        {% elif section.type == "languages" %}
+          <ul class="skills">
+            {% for item in section.items %}{% if item.language %}
+              <li><strong>{{ item.language }}</strong>{% if item.level %}: {{ item.level }}{% endif %}</li>
+            {% endif %}{% endfor %}
+          </ul>
+        {% else %}
+          {% for item in section.items %}
+            {% item_heading section.type item as heading %}
+            {% date_range item lang as dates %}
+            {% if heading.0 or heading.1 or dates or item.bullets %}
+            <div class="entry">
+              <div class="entry-head">
+                <h3>{{ heading.0 }}{% if heading.0 and heading.1 %} · {% endif %}{% if heading.1 %}<span class="org">{{ heading.1 }}</span>{% endif %}</h3>
+                {% if dates %}<span class="dates">{{ dates }}</span>{% endif %}
+              </div>
+              {% if item.location %}<p class="meta">{{ item.location }}</p>{% endif %}
+              {% if item.url %}<p class="meta"><a href="{{ item.url }}">{{ item.url }}</a></p>{% endif %}
+              {% with bullets=item.bullets|as_lines %}{% if bullets %}
+                <ul>{% for b in bullets %}<li>{{ b }}</li>{% endfor %}</ul>
+              {% endif %}{% endwith %}
+            </div>
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+      </section>
+    {% endif %}{% endfor %}
+  </article>
+  <script src="{% static 'js/preview.js' %}"></script>
+</body>
+</html>

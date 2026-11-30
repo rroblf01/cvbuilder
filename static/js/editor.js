@@ -1,0 +1,569 @@
+"use strict";
+
+/*
+ * CV editor.
+ *
+ * The form is generated from the section catalogue sent by Django. Every
+ * change updates the in-memory state and schedules an autosave (debounced),
+ * the server answers with the refreshed recommendations.
+ */
+(function () {
+  const catalog = JSON.parse(document.getElementById("catalog-data").textContent);
+  const initial = JSON.parse(document.getElementById("cv-data").textContent);
+  const urls = document.getElementById("urls").dataset;
+
+  const state = {
+    title: initial.title,
+    language: initial.language,
+    version: initial.version,
+    data: initial.data,
+  };
+  state.data.personal = state.data.personal || {};
+  state.data.personal.links = state.data.personal.links || [];
+  state.data.sections = state.data.sections || [];
+  state.data.target = state.data.target || { offer: "" };
+  state.data.dismissed = state.data.dismissed || [];
+
+  const editorEl = document.getElementById("editor");
+  const statusEl = document.getElementById("save-status");
+  let lastReview = initial.review;
+
+  const uid = () => Math.random().toString(16).slice(2, 14);
+
+  // ---------------------------------------------------------------- autosave
+  const SAVE_DELAY = 900;      // ms after the last keystroke
+  const SAVE_MAX_WAIT = 8000;  // never wait longer than this while typing
+  let saveTimer = null;
+  let firstChangeAt = null;
+  let dirty = false;
+  let saving = null;           // Promise of the in-flight save
+  let conflict = false;
+  let retryDelay = 2000;
+
+  function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.dataset.kind = kind || "";
+  }
+
+  function changed() {
+    if (conflict) return;
+    dirty = true;
+    setStatus("Cambios sin guardar…", "pending");
+    const now = Date.now();
+    if (firstChangeAt === null) firstChangeAt = now;
+    clearTimeout(saveTimer);
+    const wait = now - firstChangeAt >= SAVE_MAX_WAIT ? 0 : SAVE_DELAY;
+    saveTimer = setTimeout(save, wait);
+  }
+
+  async function save(options = {}) {
+    clearTimeout(saveTimer);
+    if (conflict) return;
+    while (saving) await saving;  // one request at a time: versions must be sequential
+    if (!dirty || conflict) return;
+    dirty = false;
+    firstChangeAt = null;
+    setStatus("Guardando…", "pending");
+    const payload = { version: state.version, title: state.title, language: state.language, data: state.data };
+    saving = postJSON(urls.save, payload, { keepalive: options.keepalive })
+      .then((res) => {
+        state.version = res.version;
+        retryDelay = 2000;
+        setStatus(dirty ? "Cambios sin guardar…" : `Guardado ${res.saved_at}`, dirty ? "pending" : "ok");
+        renderReview(res.review);
+        refreshPreview();
+      })
+      .catch((err) => {
+        if (err.status === 409) {
+          conflict = true;
+          setStatus("Conflicto", "error");
+          document.getElementById("conflict-banner").hidden = false;
+          return;
+        }
+        dirty = true;
+        setStatus(err.status === 401 ? err.message : "Error al guardar, reintentando…", "error");
+        if (err.status !== 401) {
+          saveTimer = setTimeout(save, retryDelay);
+          retryDelay = Math.min(retryDelay * 2, 30000);
+        }
+      })
+      .finally(() => {
+        saving = null;
+      });
+    return saving;
+  }
+
+  /** Save immediately (used before running analyses on the server). */
+  async function flush() {
+    while (saving) await saving;
+    if (dirty) await save();
+    if (conflict) throw new Error("Hay un conflicto de versiones: recarga la página.");
+  }
+
+  window.addEventListener("beforeunload", (event) => {
+    if (dirty || saving) {
+      save({ keepalive: true });
+      event.preventDefault();
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && dirty) save({ keepalive: true });
+  });
+  document.getElementById("reload-btn").addEventListener("click", () => window.location.reload());
+
+  // ---------------------------------------------------------------- fields
+  function autoGrow(textarea) {
+    textarea.style.height = "auto";
+    textarea.style.height = `${textarea.scrollHeight + 2}px`;
+  }
+
+  function wordCount(text) {
+    return (text.trim().match(/\S+/g) || []).length;
+  }
+
+  /** Build a labelled input bound to obj[key]. */
+  function field(obj, def, onChange) {
+    const id = `f-${uid()}`;
+    let input;
+    if (def.kind === "checkbox") {
+      input = h("input", { type: "checkbox", id, checked: Boolean(obj[def.key]) });
+      input.addEventListener("change", () => {
+        obj[def.key] = input.checked;
+        onChange && onChange(def.key, input);
+        changed();
+      });
+      return h("label", { class: "field field-check", for: id }, input, h("span", {}, def.label));
+    }
+    if (def.kind === "lines" || def.kind === "textarea") {
+      input = h("textarea", { id, rows: def.kind === "lines" ? 4 : 5, placeholder: def.placeholder || "" });
+      input.value = obj[def.key] || "";
+      requestAnimationFrame(() => autoGrow(input));
+    } else {
+      const type = { month: "month", url: "url", email: "email", tel: "tel" }[def.kind] || "text";
+      input = h("input", { type, id, placeholder: def.placeholder || "", maxlength: 200 });
+      input.value = obj[def.key] || "";
+      if (def.autocomplete) input.setAttribute("autocomplete", def.autocomplete);
+    }
+    input.addEventListener("input", () => {
+      obj[def.key] = input.value;
+      if (input.tagName === "TEXTAREA") autoGrow(input);
+      onChange && onChange(def.key, input);
+      changed();
+    });
+    const wrapper = h("label", { class: `field field-${def.kind || "text"}`, for: id },
+      h("span", {}, def.label), input);
+    if (def.hint) wrapper.append(h("small", { class: "muted" }, def.hint));
+    return wrapper;
+  }
+
+  function iconButton(label, title, onclick, extraClass) {
+    return h("button", { type: "button", class: `icon-btn ${extraClass || ""}`, title, "aria-label": title, onclick },
+      label);
+  }
+
+  function move(list, index, delta) {
+    const target = index + delta;
+    if (target < 0 || target >= list.length) return false;
+    [list[index], list[target]] = [list[target], list[index]];
+    return true;
+  }
+
+  // ---------------------------------------------------------------- personal data
+  const PERSONAL_FIELDS = [
+    { key: "full_name", label: "Nombre y apellidos", placeholder: "Ej. Laura Martín Gómez", autocomplete: "name" },
+    { key: "headline", label: "Titular / puesto objetivo",
+      placeholder: "Ej. Desarrolladora backend Python | APIs y datos" },
+    { key: "email", label: "Email", kind: "email", placeholder: "nombre@email.com", autocomplete: "email" },
+    { key: "phone", label: "Teléfono", kind: "tel", placeholder: "+34 600 000 000", autocomplete: "tel" },
+    { key: "location", label: "Ubicación", placeholder: "Ej. Valencia, España · Abierta a remoto" },
+  ];
+
+  function personalCard() {
+    const p = state.data.personal;
+    const linksBox = h("div", { class: "links" });
+    const renderLinks = () => {
+      linksBox.replaceChildren(
+        ...p.links.map((link, i) => h("div", { class: "link-row" },
+          field(link, { key: "label", label: "Texto", placeholder: "LinkedIn" }),
+          field(link, { key: "url", label: "Enlace", kind: "url", placeholder: "https://linkedin.com/in/…" }),
+          iconButton("✕", "Quitar enlace", () => { p.links.splice(i, 1); renderLinks(); changed(); }, "danger"))),
+        p.links.length < 8 ? h("button", {
+          type: "button", class: "btn btn-sm btn-ghost",
+          onclick: () => { p.links.push({ label: "", url: "" }); renderLinks(); },
+        }, "+ Añadir enlace (LinkedIn, portfolio, GitHub…)") : null,
+      );
+    };
+    renderLinks();
+    return h("section", { class: "card", id: "sec-personal", dataset: { section: "personal" } },
+      h("div", { class: "card-head" }, h("h2", {}, "Datos personales")),
+      h("p", { class: "help" }, "Solo lo necesario para contactarte. No incluyas foto, edad, DNI ni estado civil."),
+      h("div", { class: "grid-2" }, PERSONAL_FIELDS.map((def) => field(p, def))),
+      linksBox);
+  }
+
+  // ---------------------------------------------------------------- sections
+  function itemSummary(type, item) {
+    const pick = {
+      experience: [item.role, item.organization],
+      education: [item.degree, item.institution],
+      skills: [item.name, item.keywords],
+      languages: [item.language, item.level],
+      projects: [item.name],
+      certifications: [item.name, item.issuer],
+      custom: [item.title, item.subtitle],
+    }[type] || [];
+    return pick.filter(Boolean).join(" · ") || "Nueva entrada";
+  }
+
+  function emptyItem(type) {
+    const item = { id: uid() };
+    for (const def of catalog.sections[type].fields) item[def.key] = def.kind === "checkbox" ? false : "";
+    return item;
+  }
+
+  function itemCard(section, item, index) {
+    const meta = catalog.sections[section.type];
+    const summaryText = h("span", { class: "item-title" }, itemSummary(section.type, item));
+    const fieldsBox = h("div", { class: "grid-2" });
+    let endInput = null;
+    for (const def of meta.fields) {
+      const el = field(item, def, (key, input) => {
+        summaryText.textContent = itemSummary(section.type, item);
+        if (key === "current" && endInput) endInput.disabled = input.checked;
+      });
+      if (def.kind === "lines" || def.kind === "textarea") el.classList.add("span-2");
+      if (def.key === "end") endInput = el.querySelector("input");
+      fieldsBox.append(el);
+    }
+    if (endInput) endInput.disabled = Boolean(item.current);
+
+    const compact = section.type === "skills" || section.type === "languages";
+    const details = h("details", { class: "item", open: compact || !item.role && !item.degree && !item.name,
+      dataset: { item: item.id } },
+      h("summary", {},
+        summaryText,
+        h("span", { class: "item-actions" },
+          iconButton("↑", "Subir", (e) => { e.preventDefault(); if (move(section.items, index, -1)) rerender(); }),
+          iconButton("↓", "Bajar", (e) => { e.preventDefault(); if (move(section.items, index, 1)) rerender(); }),
+          iconButton("✕", "Eliminar entrada", (e) => {
+            e.preventDefault();
+            const hasContent = Object.entries(item).some(([k, v]) => k !== "id" && typeof v === "string" && v.trim());
+            if (hasContent && !window.confirm("¿Eliminar esta entrada?")) return;
+            section.items.splice(index, 1);
+            rerender();
+          }, "danger"))),
+      fieldsBox);
+    return details;
+  }
+
+  function sectionCard(section, index) {
+    const meta = catalog.sections[section.type];
+    const titleInput = h("input", { class: "section-title-input", type: "text", maxlength: 200,
+      "aria-label": "Título de la sección" });
+    titleInput.value = section.title;
+    titleInput.addEventListener("input", () => { section.title = titleInput.value; changed(); });
+
+    const body = h("div", { class: "card-body" });
+    if (meta.kind === "text") {
+      const counter = h("small", { class: "muted counter" });
+      const updateCounter = () => {
+        const n = wordCount(section.text || "");
+        counter.textContent = `${n} palabras · recomendado 40-90`;
+        counter.dataset.state = n === 0 ? "" : (n < 25 || n > 130 ? "warn" : "ok");
+      };
+      const f = field(section, { key: "text", label: "Texto", kind: "textarea",
+        placeholder: "Ej. Desarrolladora backend con 6 años de experiencia en Python y Django en el sector fintech. " +
+          "Especializada en APIs de alto tráfico; reduje la latencia un 40% en mi último proyecto. " +
+          "Busco un rol de liderazgo técnico." }, updateCounter);
+      updateCounter();
+      body.append(f, counter);
+    } else {
+      section.items = section.items || [];
+      body.append(...section.items.map((item, i) => itemCard(section, item, i)));
+      body.append(h("button", { type: "button", class: "btn btn-sm btn-ghost add-item",
+        onclick: () => { section.items.push(emptyItem(section.type)); rerender(); changed(); } },
+      `+ Añadir ${meta.label.toLowerCase()}`));
+    }
+
+    return h("section", { class: `card ${section.hidden ? "is-hidden" : ""}`, id: `sec-${section.id}`,
+      dataset: { section: section.id } },
+      h("div", { class: "card-head" },
+        titleInput,
+        h("span", { class: "tag" }, meta.label),
+        h("span", { class: "card-actions" },
+          iconButton("↑", "Subir sección", () => { if (move(state.data.sections, index, -1)) rerender(); }),
+          iconButton("↓", "Bajar sección", () => { if (move(state.data.sections, index, 1)) rerender(); }),
+          iconButton(section.hidden ? "Mostrar" : "Ocultar",
+            section.hidden ? "Mostrar en el CV" : "Ocultar del CV sin borrarla",
+            () => { section.hidden = !section.hidden; rerender(); }, "text-btn"),
+          iconButton("✕", "Eliminar sección", () => {
+            if (!window.confirm(`¿Eliminar la sección «${section.title}» y su contenido?`)) return;
+            state.data.sections.splice(index, 1);
+            rerender();
+          }, "danger"))),
+      h("p", { class: "help" }, meta.help),
+      body);
+  }
+
+  function renderEditor() {
+    editorEl.replaceChildren(personalCard(), ...state.data.sections.map(sectionCard));
+  }
+
+  /** Re-render after a structural change, keeping the scroll position. */
+  function rerender() {
+    const y = window.scrollY;
+    const paneY = editorEl.parentElement.scrollTop;
+    renderEditor();
+    window.scrollTo(0, y);
+    editorEl.parentElement.scrollTop = paneY;
+    changed();
+  }
+
+  // Add section control
+  const addSelect = document.getElementById("add-section-type");
+  for (const [type, meta] of Object.entries(catalog.sections)) {
+    addSelect.append(h("option", { value: type }, meta.label));
+  }
+  document.getElementById("add-section-btn").addEventListener("click", () => {
+    const type = addSelect.value;
+    const meta = catalog.sections[type];
+    const section = { id: uid(), type, title: meta.default_title, hidden: false };
+    if (meta.kind === "text") section.text = "";
+    else section.items = [emptyItem(type)];
+    state.data.sections.push(section);
+    rerender();
+    goTo(section.id);
+  });
+
+  // Title & language
+  const titleEl = document.getElementById("cv-title");
+  titleEl.value = state.title;
+  titleEl.addEventListener("input", () => { state.title = titleEl.value; document.title = `${titleEl.value} · CV Builder`; changed(); });
+  const langEl = document.getElementById("cv-language");
+  langEl.value = state.language;
+  langEl.addEventListener("change", () => { state.language = langEl.value; changed(); });
+
+  // ---------------------------------------------------------------- navigation helpers
+  function goTo(sectionId, itemId) {
+    const card = document.querySelector(`[data-section="${CSS.escape(sectionId || "personal")}"]`);
+    if (!card) return;
+    let target = card;
+    if (itemId) {
+      const item = card.querySelector(`[data-item="${CSS.escape(itemId)}"]`);
+      if (item) { item.open = true; target = item; }
+    }
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    target.classList.add("flash-highlight");
+    setTimeout(() => target.classList.remove("flash-highlight"), 1600);
+    const focusable = target.querySelector("input, textarea");
+    if (focusable) setTimeout(() => focusable.focus({ preventScroll: true }), 400);
+  }
+
+  // ---------------------------------------------------------------- recommendations
+  const LEVEL_LABEL = { high: "Importante", medium: "Recomendado", low: "Sugerencia", tip: "Guía" };
+  const showDismissedEl = document.getElementById("show-dismissed");
+  showDismissedEl.addEventListener("change", () => renderReview(lastReview));
+
+  function toggleDismiss(id) {
+    const list = state.data.dismissed;
+    const pos = list.indexOf(id);
+    if (pos >= 0) list.splice(pos, 1); else list.push(id);
+    // Optimistic update while the save is in flight.
+    for (const f of [...lastReview.findings, ...lastReview.guide]) if (f.id === id) f.dismissed = pos < 0;
+    renderReview(lastReview);
+    changed();
+  }
+
+  function findingItem(f, isGuide) {
+    return h("li", { class: `finding level-${f.level} ${f.dismissed ? "dismissed" : ""}` },
+      h("div", { class: "finding-head" },
+        h("span", { class: `badge badge-${f.level}` }, LEVEL_LABEL[f.level] || f.level),
+        h("strong", {}, f.title)),
+      h("p", {}, f.detail),
+      h("div", { class: "finding-actions" },
+        !isGuide && f.section ? h("button", { type: "button", class: "link-btn", onclick: () => goTo(f.section) },
+          "Ir a la sección") : null,
+        h("button", { type: "button", class: "link-btn", onclick: () => toggleDismiss(f.id) },
+          f.dismissed ? "Restaurar" : (isGuide ? "Ya lo tengo en cuenta" : "Ignorar"))));
+  }
+
+  function renderReview(review) {
+    if (!review) return;
+    lastReview = review;
+    const showDismissed = showDismissedEl.checked;
+    const scoreEl = document.getElementById("score-value");
+    const ring = document.getElementById("score-ring");
+    scoreEl.textContent = review.score;
+    ring.dataset.level = review.score >= 80 ? "good" : review.score >= 55 ? "ok" : "bad";
+    ring.style.setProperty("--score", review.score);
+
+    const order = { high: 0, medium: 1, low: 2 };
+    const findings = [...review.findings].sort((a, b) => order[a.level] - order[b.level])
+      .filter((f) => showDismissed || !f.dismissed);
+    const list = document.getElementById("findings");
+    list.replaceChildren(...findings.map((f) => findingItem(f, false)));
+    if (!findings.length) {
+      list.append(h("li", { class: "finding empty" }, "¡Nada pendiente! Revisa la guía y adapta el CV a cada oferta."));
+    }
+    const guide = review.guide.filter((f) => showDismissed || !f.dismissed);
+    document.getElementById("guide").replaceChildren(...guide.map((f) => findingItem(f, true)));
+  }
+
+  // ---------------------------------------------------------------- tabs & preview
+  const frame = document.getElementById("preview-frame");
+  let activeTab = "tips";
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      activeTab = tab.dataset.tab;
+      document.querySelectorAll(".tab").forEach((t) => {
+        t.classList.toggle("active", t === tab);
+        t.setAttribute("aria-selected", String(t === tab));
+      });
+      document.querySelectorAll(".tab-panel").forEach((p) => { p.hidden = p.dataset.panel !== activeTab; });
+      if (activeTab === "preview") refreshPreview(true);
+    });
+  });
+
+  function refreshPreview(force) {
+    if (activeTab !== "preview" && !force) return;
+    const scrollY = frame.contentWindow ? frame.contentWindow.scrollY : 0;
+    frame.addEventListener("load", () => frame.contentWindow.scrollTo(0, scrollY), { once: true });
+    frame.src = `${frame.dataset.src}?t=${Date.now()}`;
+  }
+
+  // ---------------------------------------------------------------- job offer
+  const offerEl = document.getElementById("offer-text");
+  const offerResult = document.getElementById("offer-result");
+  offerEl.value = state.data.target.offer || "";
+  offerEl.addEventListener("input", () => { state.data.target.offer = offerEl.value; changed(); });
+
+  function addSkill(keyword) {
+    let skills = state.data.sections.find((s) => s.type === "skills");
+    if (!skills) {
+      skills = { id: uid(), type: "skills", title: catalog.sections.skills.default_title, hidden: false,
+        items: [emptyItem("skills")] };
+      state.data.sections.push(skills);
+    }
+    if (!skills.items.length) skills.items.push(emptyItem("skills"));
+    const item = skills.items[0];
+    item.keywords = item.keywords ? `${item.keywords.replace(/[,\s]+$/, "")}, ${keyword}` : keyword;
+    rerender();
+  }
+
+  function setBusy(button, busy, label) {
+    button.disabled = busy;
+    if (busy) {
+      button.dataset.label = button.textContent;
+      button.textContent = label;
+    } else if (button.dataset.label) {
+      button.textContent = button.dataset.label;
+    }
+  }
+
+  document.getElementById("offer-btn").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    setBusy(button, true, "Analizando…");
+    offerResult.replaceChildren(h("p", { class: "muted small loading" }, "Extrayendo requisitos de la oferta…"));
+    try {
+      await flush();
+      const res = await postJSON(urls.aiOffer, {});
+      const chip = (k, present) => present
+        ? h("span", { class: "chip chip-ok" }, k)
+        : h("button", { type: "button", class: "chip chip-missing", title: "Añadir a habilidades (solo si la tienes)",
+          onclick: (e) => { addSkill(k); e.currentTarget.replaceWith(h("span", { class: "chip chip-ok" }, k)); } },
+        `+ ${k}`);
+      offerResult.replaceChildren(
+        h("div", { class: "coverage" },
+          h("div", { class: "coverage-bar" }, h("span", { class: "coverage-fill", dataset: { value: res.coverage } })),
+          h("strong", {}, `${res.coverage}% de las palabras clave de la oferta aparecen en tu CV`)),
+        res.missing.length ? h("div", {},
+          h("h3", {}, "No aparecen en tu CV"),
+          h("p", { class: "muted small" }, "Si tienes esa experiencia, menciónala con el mismo término " +
+            "(en habilidades y, mejor aún, en un logro). Pulsa una para añadirla a habilidades."),
+          h("div", { class: "chips" }, res.missing.map((k) => chip(k, false)))) : null,
+        res.present.length ? h("div", {},
+          h("h3", {}, "Ya aparecen"),
+          h("div", { class: "chips" }, res.present.map((k) => chip(k, true)))) : null,
+        !res.headline_in_offer ? h("p", { class: "note" },
+          "Tu titular no usa términos de la oferta. Ajusta el titular al nombre del puesto para esta candidatura.") : null,
+        h("p", { class: "muted small" }, res.ai_used
+          ? "Requisitos extraídos con IA y verificados contra el texto de la oferta."
+          : "Requisitos detectados automáticamente (sin IA)."),
+      );
+      const fill = offerResult.querySelector(".coverage-fill");
+      if (fill) fill.style.width = `${res.coverage}%`;
+    } catch (err) {
+      offerResult.replaceChildren(h("p", { class: "form-error" }, err.message));
+    } finally {
+      setBusy(button, false);
+    }
+  });
+
+  // ---------------------------------------------------------------- AI review
+  const aiBtn = document.getElementById("ai-btn");
+  const aiResult = document.getElementById("ai-result");
+
+  function findItem(itemId) {
+    for (const section of state.data.sections) {
+      for (const item of section.items || []) if (item.id === itemId) return item;
+    }
+    return null;
+  }
+
+  function applySuggestion(finding, button) {
+    const item = findItem(finding.item);
+    if (!item) return;
+    const lines = (item.bullets || "").split("\n");
+    const idx = lines.findIndex((l) => l.replace(/^[\s\-•*·–—]+/, "").trim() === finding.original);
+    if (idx < 0) {
+      button.replaceWith(h("span", { class: "muted small" }, "La línea original ya ha cambiado."));
+      return;
+    }
+    lines[idx] = finding.suggestion;
+    item.bullets = lines.join("\n");
+    rerender();
+    button.replaceWith(h("span", { class: "applied small" }, "✓ Aplicada. Sustituye los [X] por tus cifras reales."));
+  }
+
+  if (aiBtn) {
+    aiBtn.addEventListener("click", async () => {
+      setBusy(aiBtn, true, "Revisando…");
+      aiResult.replaceChildren(h("p", { class: "muted small loading" },
+        "Consultando al modelo. Puede tardar unos segundos…"));
+      try {
+        await flush();
+        const res = await postJSON(urls.aiReview, {});
+        if (res.error) {
+          aiResult.replaceChildren(h("p", { class: "note" }, res.error));
+          return;
+        }
+        if (!res.findings.length) {
+          aiResult.replaceChildren(h("p", { class: "note ok" },
+            `La IA ha revisado ${res.checked} elementos y no ha encontrado problemas claros.`));
+          return;
+        }
+        aiResult.replaceChildren(
+          h("p", { class: "muted small" }, `${res.findings.length} observaciones sobre ${res.checked} elementos revisados.`),
+          h("ul", { class: "findings" }, res.findings.map((f) => h("li", { class: "finding level-medium" },
+            h("div", { class: "finding-head" }, h("span", { class: "badge badge-ai" }, "IA"), h("strong", {}, f.title)),
+            h("p", {}, f.detail),
+            f.original ? h("blockquote", {}, f.original) : null,
+            f.suggestion ? h("div", { class: "suggestion" },
+              h("span", { class: "muted small" }, "Sugerencia:"),
+              h("p", {}, f.suggestion),
+              h("button", { type: "button", class: "btn btn-sm",
+                onclick: (e) => applySuggestion(f, e.currentTarget) }, "Aplicar")) : null,
+            h("div", { class: "finding-actions" },
+              h("button", { type: "button", class: "link-btn", onclick: () => goTo(f.section, f.item) }, "Ir"))))));
+      } catch (err) {
+        aiResult.replaceChildren(h("p", { class: "form-error" }, err.message));
+      } finally {
+        setBusy(aiBtn, false);
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- start
+  renderEditor();
+  renderReview(lastReview);
+})();

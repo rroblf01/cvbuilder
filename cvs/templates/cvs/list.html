@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Mis CVs{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Mis CVs</h1>
+    <p class="muted">Ten un CV base y duplícalo para adaptarlo a cada oferta.</p>
+  </div>
+  <button class="btn btn-primary" type="button" data-open-dialog="new-cv-dialog">+ Nuevo CV</button>
+</div>
+
+{% if rows %}
+  <ul class="cv-grid">
+    {% for row in rows %}
+      <li class="cv-card">
+        <a class="cv-card-main" href="{% url 'cvs:edit' row.cv.pk %}">
+          <span class="score-badge {% if row.score >= 80 %}good{% elif row.score >= 55 %}ok{% else %}bad{% endif %}"
+                title="Preparación para ATS e IA">{{ row.score }}</span>
+          <span class="cv-card-title">{{ row.cv.title }}</span>
+          <span class="muted small">{{ row.name|default:"Sin nombre" }} · {{ row.cv.get_structure_display }} · {{ row.cv.get_language_display }}</span>
+          <span class="muted small">Editado {{ row.cv.updated_at|timesince }}</span>
+        </a>
+        <div class="cv-card-actions">
+          <a class="btn btn-sm" href="{% url 'cvs:edit' row.cv.pk %}">Editar</a>
+          <a class="btn btn-sm btn-ghost" href="{% url 'cvs:preview' row.cv.pk %}" target="_blank" rel="noopener">Ver / PDF</a>
+          <form method="post" action="{% url 'cvs:duplicate' row.cv.pk %}">
+            {% csrf_token %}<button class="btn btn-sm btn-ghost" type="submit">Duplicar</button>
+          </form>
+          <form method="post" action="{% url 'cvs:delete' row.cv.pk %}"
+                data-confirm="¿Eliminar «{{ row.cv.title }}»? No se puede deshacer.">
+            {% csrf_token %}<button class="btn btn-sm btn-danger-ghost" type="submit">Eliminar</button>
+          </form>
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <div class="empty-state">
+    <h2>Aún no tienes ningún CV</h2>
+    <p class="muted">Elige una estructura y empieza a escribir. Se guarda solo.</p>
+    <button class="btn btn-primary" type="button" data-open-dialog="new-cv-dialog">Crear mi primer CV</button>
+  </div>
+{% endif %}
+
+<dialog id="new-cv-dialog" class="dialog">
+  <form method="post" action="{% url 'cvs:create' %}" class="stack">
+    {% csrf_token %}
+    <h2>Nuevo CV</h2>
+    <label class="field">
+      <span>Nombre interno (solo lo ves tú)</span>
+      <input type="text" name="title" maxlength="120" placeholder="Ej. CV Backend – Empresa X">
+    </label>
+    <fieldset class="structure-picker">
+      <legend>Estructura</legend>
+      {% for key, s in structures.items %}
+        <label class="structure-option">
+          <input type="radio" name="structure" value="{{ key }}" {% if forloop.first %}checked{% endif %}>
+          <span><strong>{{ s.label }}</strong><small class="muted">{{ s.description }}</small></span>
+        </label>
+      {% endfor %}
+    </fieldset>
+    <label class="field">
+      <span>Idioma del CV</span>
+      <select name="language">
+        <option value="es">Español</option>
+        <option value="en">English</option>
+      </select>
+    </label>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close-dialog>Cancelar</button>
+      <button class="btn btn-primary" type="submit">Crear</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
