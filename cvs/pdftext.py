@@ -41,6 +41,7 @@ class PdfContent:
     links: list[str] = field(default_factory=list)
     photo: tuple[bytes, str] | None = None
     logos: list[PlacedLogo] = field(default_factory=list)
+    page_starts: list[int] = field(default_factory=list)  # index in ``lines`` where each page begins
 
 
 GAP_RE = re.compile(r" {3,}")
@@ -212,7 +213,9 @@ def _extract_pdf(data: bytes, PdfReader) -> PdfContent:
             raise ImportError_(f"El PDF tiene más de {MAX_PAGES} páginas; no parece un CV.")
         lines: list[str] = []
         links: list[str] = []
+        page_starts: list[int] = []
         for page in reader.pages:
+            page_starts.append(len(lines))
             try:
                 text = page.extract_text(extraction_mode="layout") or ""
             except Exception:  # some fonts break layout mode; plain mode is more tolerant
@@ -237,4 +240,4 @@ def _extract_pdf(data: bytes, PdfReader) -> PdfContent:
     except Exception as exc:  # a malformed PDF must never become a server error
         logger.info("Unreadable PDF: %s: %s", type(exc).__name__, exc)
         raise ImportError_("No se ha podido leer el PDF. ¿Está dañado?") from exc
-    return PdfContent(lines=lines, links=links, photo=photo, logos=logos)
+    return PdfContent(lines=lines, links=links, photo=photo, logos=logos, page_starts=page_starts)

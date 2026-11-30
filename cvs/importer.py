@@ -21,6 +21,7 @@ The result is a draft. The user is told to review it in the editor.
 
 import asyncio
 import concurrent.futures
+import itertools
 import logging
 import multiprocessing
 import re
@@ -29,7 +30,7 @@ from dataclasses import dataclass, field
 from asgiref.sync import sync_to_async
 from django.conf import settings
 
-from . import ai
+from . import ai, labeled
 from .pdftext import (  # noqa: F401  (re-exported: the import pipeline and the tests use them from here)
     GAP_RE,
     MAX_LINE_CHARS,
@@ -182,6 +183,7 @@ HEADINGS = {
         "interests",
         "hobbies",
     ],
+    "ignore": ["fecha", "firma", "lugar y fecha", "fecha y firma", "date", "signature"],
     "contact": [
         "contacto",
         "datos personales",
@@ -194,6 +196,25 @@ HEADINGS = {
         "personal details",
     ],
 }
+HEADINGS["skills"] += [
+    "conocimientos informaticos",
+    "conocimientos de informatica",
+    "ofimatica",
+    "informatica y ofimatica",
+    "computer skills",
+    "it skills",
+    "digital skills",
+]
+HEADINGS["languages"] += ["conocimientos de idiomas", "idiomas extranjeros", "language skills"]
+HEADINGS["custom"] += [
+    "otros datos de interes",
+    "otros datos",
+    "datos de interes",
+    "otra informacion",
+    "informacion adicional",
+    "additional information",
+    "other information",
+]
 HEADING_LOOKUP = {h: kind for kind, names in HEADINGS.items() for h in names}
 # Sub-headings that, inside an entry, introduce a list of tools instead of a new section.
 INLINE_SKILL_HEADINGS = {
@@ -395,6 +416,33 @@ class ParsedCV:
     logos: list[PlacedLogo] = field(default_factory=list)
 
 
+PAGE_NUMBER_RE = re.compile(
+    # "Pag. 1 de 2", "Página 3", "Page 2 of 4", "1/2" (small numbers only: "03/2013" is a date, not a page)
+    r"^(?:p[aá]g(?:ina)?\.?|page)\s*\d{1,3}(?:\s*(?:de|of|/)\s*\d{1,3})?$|^\d{1,3}\s*/\s*\d{1,3}$",
+    re.IGNORECASE,
+)
+
+
+def _strip_page_furniture(content: PdfContent) -> list[str]:
+    """Remove page numbers and running headers/footers.
+
+    A running header/footer is a line found at the top or bottom of two or more pages and nowhere else (a
+    sub-heading such as "Tecnologías" can also land at a page edge, but it appears in the middle of pages too).
+    """
+    lines = content.lines
+    starts = [*content.page_starts, len(lines)] if content.page_starts else [0, len(lines)]
+    edge_counts: dict[str, int] = {}
+    total_counts: dict[str, int] = {}
+    for begin, end in itertools.pairwise(starts):
+        page = [fold(_clean_line(ln)) for ln in lines[begin:end] if ln.strip()]
+        for key in page:
+            total_counts[key] = total_counts.get(key, 0) + 1
+        for key in {*page[:3], *page[-3:]}:
+            edge_counts[key] = edge_counts.get(key, 0) + 1
+    repeated = {key for key, count in edge_counts.items() if count >= 2 and total_counts.get(key) == count}
+    return [ln for ln in lines if not PAGE_NUMBER_RE.match(_clean_line(ln)) and fold(_clean_line(ln)) not in repeated]
+
+
 def parse_lines(content: PdfContent) -> ParsedCV:
     """Split the linearised text into a header (top) and section blocks."""
     top: list[str] = []
@@ -402,7 +450,7 @@ def parse_lines(content: PdfContent) -> ParsedCV:
     current: Block | None = None
     inline_skills = False
 
-    for raw in content.lines:
+    for raw in _strip_page_furniture(content):
         line = _clean_line(raw)
         if not line:
             continue
@@ -616,6 +664,25 @@ IMPORT_TASKS = {
         ),
     ),
 }
+IMPORT_TASKS["employer"] = ai.Task(
+    "Copy the name of the company or organization where the person worked, from this CV entry, using its exact "
+    "words. If there is no company name, answer NONE.",
+    (
+        ("Puesto: Administrativo\nEmpresa: Gestoría López\nFunciones: nóminas", "Gestoría López"),
+        ("Camarero en Restaurante El Puerto, 2019-2020", "Restaurante El Puerto"),
+        ("Software Engineer at Globex Corp (2020 - 2022)", "Globex Corp"),
+        ("Atención al cliente y reposición", ai.NONE),
+    ),
+)
+IMPORT_TASKS["school"] = ai.Task(
+    "Copy the name of the school, university or institute from this education entry, using its exact words. "
+    "If there is none, answer NONE.",
+    (
+        ("Grado en Derecho, Universidad de Sevilla, 2015-2019", "Universidad de Sevilla"),
+        ("Estudios: Ciclo Formativo de Gestión\nCentro: IES Ramiro de Maeztu", "IES Ramiro de Maeztu"),
+        ("Máster en Marketing Digital", ai.NONE),
+    ),
+)
 ai.TASKS.update(IMPORT_TASKS)
 
 
@@ -670,30 +737,74 @@ class ImportReport:
     logos: dict[str, tuple[bytes, str]] = field(default_factory=dict)  # item id -> (image, content type)
 
 
-def _prepare(parsed: ParsedCV):
-    """CPU work before the AI calls: header candidates, dated entries and the extraction jobs."""
+LABELED_KINDS = ("experience", "education", "certifications", "projects", "languages")
+
+
+@dataclass
+class Prepared:
+    top: list[str]
+    dated: list
+    labeled: dict  # id(block) -> (records, preamble)
+    personal: dict  # field -> value, from "Label: value" personal data
+    jobs: list
+
+
+def _prepare(parsed: ParsedCV) -> Prepared:
+    """CPU work before the AI calls: header candidates, dated or labeled entries and the extraction jobs."""
     top = _top_candidates(parsed)
     dated: list[tuple[Block, list[str], list[Entry]]] = []
+    labeled_blocks: dict[int, tuple[list[labeled.Record], list[str]]] = {}
     for block in parsed.blocks:
-        if block.kind in ("experience", "education", "certifications", "projects", "custom"):
+        if block.kind in LABELED_KINDS and labeled.looks_labeled(block.lines, block.kind):
+            labeled_blocks[id(block)] = labeled.parse_records(block.lines, block.kind)
+        elif block.kind in ("experience", "education", "certifications", "projects", "custom"):
             preamble, entries = split_entries(block.lines)
             dated.append((block, preamble, entries))
+
+    personal: dict[str, str] = {}
+    personal_lines = parsed.top + [ln for b in parsed.blocks if b.kind == "contact" for ln in b.lines]
+    for record in labeled.parse_records(personal_lines, "personal")[0]:
+        for name in ("full_name", "email", "phone", "location", "address", "link"):
+            if record.get(name) and name not in personal:
+                personal[name] = record.get(name)
+
     jobs: list[tuple[str, object, str]] = []  # (task, target, text)
-    if top:
+    if top and "full_name" not in personal:
         jobs.append(("name", None, "\n".join(top)))
+    if top:
         jobs.append(("headline", None, "\n".join(top)))
     for block, _, entries in dated:
         task = {"experience": "role", "education": "degree"}.get(block.kind)
         for entry in entries:
             if task and len(entry.header) > 1:
                 jobs.append((task, entry, "\n".join(entry.header)))
-    return top, dated, jobs[:60]
+    # Several small requests per labeled entry, only for the fields the labels did not give.
+    for block in parsed.blocks:
+        records = labeled_blocks.get(id(block), ([], []))[0]
+        for record in records:
+            text = _record_text(record)
+            if block.kind == "experience":
+                if not record.get("role"):
+                    jobs.append(("role", record, text))
+                if not record.get("organization"):
+                    jobs.append(("employer", record, text))
+            elif block.kind == "education":
+                if not record.get("degree") and not record.get("title"):
+                    jobs.append(("degree", record, text))
+                if not record.get("institution"):
+                    jobs.append(("school", record, text))
+    return Prepared(top=top, dated=dated, labeled=labeled_blocks, personal=personal, jobs=jobs[:60])
+
+
+def _record_text(record: labeled.Record) -> str:
+    return "\n".join(" ".join(values) for values in record.fields.values() if values)[:800]
 
 
 async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict, ImportReport]:
     """Rules + AI. CPU-bound steps run in worker threads so the event loop never stalls on big PDFs."""
     report = ImportReport()
-    top, dated, jobs = await sync_to_async(_prepare, thread_sensitive=False)(parsed)
+    prepared = await sync_to_async(_prepare, thread_sensitive=False)(parsed)
+    jobs = prepared.jobs
     answers: list[str | None] = [None] * len(jobs)
     if use_ai and jobs:
         sem = asyncio.Semaphore(settings.AI_CONCURRENCY)
@@ -704,13 +815,14 @@ async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict
         except TimeoutError:
             report.warnings.append("La IA ha tardado demasiado; se han usado solo reglas.")
     ai_answer = {(task, id(target)): answer for (task, target, _), answer in zip(jobs, answers, strict=True)}
-    data = await sync_to_async(_assemble, thread_sensitive=False)(parsed, top, dated, ai_answer, report)
+    data = await sync_to_async(_assemble, thread_sensitive=False)(parsed, prepared, ai_answer, report)
     return data, report
 
 
-def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: ImportReport) -> dict:
+def _assemble(parsed: ParsedCV, prepared: Prepared, ai_answer: dict, report: ImportReport) -> dict:
+    top, dated = prepared.top, prepared.dated
     # --- Personal data ---
-    name = _pick_line(ai_answer.get(("name", id(None))), top)
+    name = prepared.personal.get("full_name") or _pick_line(ai_answer.get(("name", id(None))), top)
     if not name:  # heuristic: first line with 2-4 capitalised words and no digits
         name = next(
             (
@@ -748,12 +860,14 @@ def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: 
         "",
     )
 
+    labeled_location = prepared.personal.get("location", "")
+    labeled_location = re.sub(r"^\d{4,5}\s*[-–—,]?\s*", "", labeled_location)  # "10900 Arroyo de la Luz" -> city
     personal = {
         "full_name": _smart_case(name or "")[:200],
         "headline": _smart_case(headline or "")[:200],
-        "email": parsed.emails[0] if parsed.emails else "",
-        "phone": parsed.phones[0] if parsed.phones else "",
-        "location": location[:200],
+        "email": prepared.personal.get("email") or (parsed.emails[0] if parsed.emails else ""),
+        "phone": prepared.personal.get("phone") or (parsed.phones[0] if parsed.phones else ""),
+        "location": (labeled_location or location)[:200],
         "links": [{"label": _link_label(u), "url": u} for u in parsed.links],
     }
 
@@ -777,7 +891,23 @@ def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: 
 
     for block in parsed.blocks:
         kind = block.kind
-        if kind == "contact":
+        if kind in ("contact", "ignore"):
+            continue
+        if id(block) in prepared.labeled:
+            records, _ = prepared.labeled[id(block)]
+            section = section_for(kind, block.title)
+            for record in records:
+                item = _item_from_record(kind, record, ai_answer)
+                if item is not None:
+                    if kind != "languages":
+                        _attach_logo(
+                            item,
+                            [record.get("organization"), record.get("institution"), record.get("name")],
+                            parsed,
+                            report,
+                        )
+                    section["items"].append(item)
+                    skills += labeled_list(record.get("technologies"))
             continue
         if kind == "summary":
             text = paragraphs(block.lines)
@@ -786,8 +916,11 @@ def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: 
                 section["text"] = (section["text"] + "\n" + text).strip()[:5000]
             continue
         if kind == "skills":
+            skills += _skills_from_paragraphs(block.lines)
             for line in block.lines:
                 flat = line.replace("\t", " ")
+                if re.match(r"^\s*(nivel|level)\b", fold(flat)):  # "Nivel: alto" is not a skill
+                    continue
                 if URL_RE.search(flat) or "@" in flat:
                     continue
                 if is_list_line(flat):
@@ -867,7 +1000,11 @@ def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: 
         loose = [ln.replace("\t", " ") for ln in preamble if ln != "\x00skills"]
         if not entries and loose:
             # No dates: keep the text so nothing is lost (certifications/projects/custom as one entry per line).
-            if kind in ("certifications", "projects", "custom"):
+            if kind == "custom":
+                item = empty_item(kind)
+                item["bullets"] = "\n".join(to_bullets(loose, limit=15) or loose[:15])
+                section["items"].append(item)
+            elif kind in ("certifications", "projects"):
                 for line in loose[:20]:
                     item = empty_item(kind)
                     item["name" if kind != "custom" else "title"] = line[:200]
@@ -938,9 +1075,114 @@ def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: 
     }
 
 
+def labeled_list(text: str) -> list[str]:
+    return [p.strip(" .") for p in re.split(r"[,;/|]", text or "") if 1 < len(p.strip(" .")) <= 40]
+
+
+def _named_dates(text: str) -> list[tuple[int, str]]:
+    pattern = rf"(?:{_MONTH_NAMES})\.?(?:\s+de)?\s+\d{{4}}"
+    return [(m.start(), parse_month(m.group(0))[0]) for m in re.finditer(pattern, fold(text))]
+
+
+def _pick_answer(answer: str | None, text: str, exclude: tuple[str, ...] = (), reject: re.Pattern | None = None) -> str:
+    """The model's answer if it is in the text, is not the value of another field of the same entry (the small
+    model sometimes copies the job title as the company, or vice versa) and does not match ``reject``."""
+    for span in ai.grounded_spans(answer, text):
+        key = fold(span).strip()
+        # Reject the answer when it *is* (or contains) another field's whole value. Being part of it is fine:
+        # the company in "Camarero en Bar Pepe" is "Bar Pepe".
+        if any(value and fold(value).strip() in key for value in exclude):
+            continue
+        if reject is not None and reject.search(span):
+            continue
+        return span
+    return ""
+
+
+def _item_from_record(kind: str, record: labeled.Record, ai_answer: dict) -> dict | None:
+    """A CV item built from a "Label: value" record (AI answers fill the fields the labels did not give)."""
+    item = empty_item(kind)
+    start, end, current = labeled.parse_dates(record.get("dates"), _named_dates)
+    text = _record_text(record)
+    extra = record.fields.get("extra", [])
+    if kind == "experience":
+        bullets = to_bullets(record.fields.get("bullets", []) + extra) or record.fields.get("bullets", [])
+        if record.get("sector"):
+            bullets.append(f"Sector: {record.get('sector')}")
+        organization = record.get("organization") or _pick_answer(
+            ai_answer.get(("employer", id(record))), text, exclude=(record.get("role"),), reject=ROLE_WORDS
+        )
+        role = record.get("role") or _pick_answer(
+            ai_answer.get(("role", id(record))), text, exclude=(organization, record.get("sector"))
+        )
+        item.update(
+            role=role,
+            organization=organization,
+            location=record.get("location"),
+            bullets="\n".join(bullets),
+        )
+    elif kind == "education":
+        institution = record.get("institution") or _pick_answer(
+            ai_answer.get(("school", id(record))), text, exclude=(record.get("degree"), record.get("title"))
+        )
+        degree = (
+            record.get("degree")
+            or record.get("title")
+            or _pick_answer(ai_answer.get(("degree", id(record))), text, exclude=(institution,))
+        )
+        details = [f"Título: {record.get('title')}"] if record.get("degree") and record.get("title") else []
+        details += record.fields.get("detail", []) + extra
+        item.update(
+            degree=degree,
+            institution=institution,
+            location=record.get("location"),
+            bullets="\n".join(details),
+        )
+    elif kind == "certifications":
+        name = record.get("name")
+        if record.get("hours"):
+            hours = record.get("hours")
+            name = f"{name} ({hours} h)" if hours.isdigit() else f"{name} ({hours})"
+        item.update(name=name, issuer=record.get("issuer") or " ".join(extra))
+    elif kind == "projects":
+        item.update(
+            name=record.get("name"),
+            bullets="\n".join(to_bullets(record.fields.get("bullets", []))),
+            url=record.get("url"),
+            technologies=", ".join(labeled_list(record.get("technologies"))),
+        )
+    elif kind == "languages":
+        level = record.get("level")
+        if record.get("certificate"):
+            level = f"{level} · {record.get('certificate')}" if level else record.get("certificate")
+        item.update(language=record.get("language"), level=level)
+        return item if item["language"] else None
+    if kind in ("experience", "education", "certifications", "projects"):
+        item.update(start=start, end="" if current else end, current=current)
+    return item if any(v for k, v in item.items() if k != "id" and isinstance(v, str)) else None
+
+
+def _skills_from_paragraphs(lines: list[str]) -> list[str]:
+    """Skills written as prose: 'Conocimientos de aplicaciones ofimáticas (procesadores de textos, hojas...)'."""
+    found: list[str] = []
+    text = " ".join(ln.replace("\t", " ") for ln in lines)
+    for match in re.finditer(r"([^().:;]{3,80})\(([^()]{3,300})\)", text):
+        head = re.sub(
+            r"^(?:conocimientos?|manejo|dominio|uso)\s+(?:de|del|en)\s+",
+            "",
+            match.group(1).strip(),
+            flags=re.IGNORECASE,
+        )
+        if 1 <= len(head.split()) <= 5:
+            found.append(head[:1].upper() + head[1:])
+        found += [p.strip(" .") for p in re.split(r",|\by\b", match.group(2)) if 1 < len(p.strip(" .")) <= 40]
+    return found
+
+
 def _attach_logo(item: dict, header: list[str], parsed: ParsedCV, report: ImportReport) -> None:
     """Give the entry the logo drawn next to its company / school name (each logo is used once)."""
-    names = [fold(line).strip() for line in header if len(line.strip()) >= 2]
+    names = [fold(line).strip() for line in header if line and len(line.strip()) >= 2]
+    names = [n for n in names if n]
     for logo in parsed.logos:
         beside = fold(logo.near_text).strip()
         if any(beside == name or beside.startswith(name) or name.startswith(beside) for name in names if beside):

@@ -1410,3 +1410,133 @@ class LogoImportTests(TestCase):
         rgba = photos.add_alpha(3, bytes([10, 20, 30] * 4), bytes([0, 128, 255, 255]))
         self.assertEqual(rgba[:8], bytes([10, 20, 30, 0, 10, 20, 30, 128]))
         self.assertEqual(photos.image_size(photos.encode_png(2, 2, 4, rgba)), (2, 2))
+
+
+LABELED_CV_LINES = [
+    "Ejemplo de un Curriculum Vitae",
+    "Datos personales",
+    "Nombre y apellidos: Ana López Martín",
+    "Fecha de nacimiento: 1/01/1990",
+    "Estado civil: Soltera",
+    "e-mail: ana.lopez@example.com",
+    "Experiencia profesional",
+    "Empresa: Acme Asesores",
+    "Puesto: Contable",
+    "Funciones: Contabilidad y cierres fiscales.",
+    "Duración: Del 1/03/2018 a 30/06/2020",
+    "Empresa: Beta Consultores",
+    "Puesto: Responsable de nóminas",
+    "Duración: Desde 1/07/2020 hasta la actualidad",
+    "Formación académica",
+    "Fechas: 2010/2014",
+    "Estudios: Grado en ADE",
+    "Centro: Universidad de Sevilla",
+    "Conocimientos de idiomas",
+    "Idioma: Inglés",
+    "Nivel: C1",
+    "Fecha",
+    "25 de noviembre de 2006",
+]
+
+
+class LabeledFormatTests(TestCase):
+    def test_parse_records_splits_entries_on_repeated_labels(self):
+        from . import labeled
+
+        records, _ = labeled.parse_records(
+            ["Empresa: A", "Puesto: X", "Funciones: uno", "dos (continuación)", "Empresa: B", "Puesto: Y"],
+            "experience",
+        )
+        self.assertEqual([(r.get("organization"), r.get("role")) for r in records], [("A", "X"), ("B", "Y")])
+        self.assertEqual(records[0].fields["bullets"], ["uno", "dos (continuación)"])
+
+    def test_labels_as_layout_cells(self):
+        from . import labeled
+
+        self.assertEqual(labeled.split_label("Estado civil\tSoltero", "personal"), ("sensitive", "Soltero"))
+        self.assertEqual(labeled.split_label("Calle, nº, piso\tMayor 1", "personal"), ("address", "Mayor 1"))
+        self.assertIsNone(labeled.split_label("Me encargué de la contabilidad: cierres", "experience"))
+
+    def test_parse_dates(self):
+        from . import labeled
+
+        def named(text):
+            return importer._named_dates(text)
+
+        self.assertEqual(labeled.parse_dates("Del 1/05/2005 a 31/12/2005", named), ("2005-05", "2005-12", False))
+        self.assertEqual(labeled.parse_dates("2002/2004", named), ("2002-01", "2004-12", False))
+        self.assertEqual(labeled.parse_dates("Desde 03/2021 hasta la actualidad", named), ("2021-03", "", True))
+        self.assertEqual(labeled.parse_dates("enero de 2019 - marzo de 2020", named), ("2019-01", "2020-03", False))
+
+    def test_running_headers_and_footers_are_removed(self):
+        content = importer.PdfContent(
+            lines=[
+                "La búsqueda de empleo",
+                "Pag. 1 de 2",
+                "Experiencia",
+                "Tecnologías",
+                "Pie común",
+                "La búsqueda de empleo",
+                "Pag. 2 de 2",
+                "Tecnologías",
+                "Formación",
+                "Tecnologías",
+                "Pie común",
+            ],
+            page_starts=[0, 5],
+        )
+        kept = importer._strip_page_furniture(content)
+        self.assertNotIn("La búsqueda de empleo", kept)
+        self.assertNotIn("Pie común", kept)
+        self.assertNotIn("Pag. 1 de 2", kept)
+        self.assertEqual(kept.count("Tecnologías"), 3)  # also in the middle of a page: a real sub-heading
+
+    @override_settings(AI_ENABLED=False)
+    async def test_import_labeled_cv(self):
+        data, _ = await importer.import_pdf(make_pdf(LABELED_CV_LINES))
+        clean = normalize(data)
+        self.assertEqual(clean["personal"]["full_name"], "Ana López Martín")
+        self.assertEqual(clean["personal"]["email"], "ana.lopez@example.com")
+        text = json.dumps(clean, ensure_ascii=False)
+        self.assertNotIn("1990", text)  # birth date and marital status are not imported
+        self.assertNotIn("Soltera", text)
+        self.assertNotIn("noviembre", text)  # the signature date ("Fecha") is ignored
+        sections = {s["type"]: s for s in clean["sections"]}
+        jobs = [
+            (j["organization"], j["role"], j["start"], j["end"], j["current"]) for j in sections["experience"]["items"]
+        ]
+        self.assertEqual(
+            jobs,
+            [
+                ("Acme Asesores", "Contable", "2018-03", "2020-06", False),
+                ("Beta Consultores", "Responsable de nóminas", "2020-07", "", True),
+            ],
+        )
+        school = sections["education"]["items"][0]
+        self.assertEqual(
+            (school["degree"], school["institution"], school["start"]),
+            ("Grado en ADE", "Universidad de Sevilla", "2010-01"),
+        )
+        self.assertEqual([(i["language"], i["level"]) for i in sections["languages"]["items"]], [("Inglés", "C1")])
+
+    @override_settings(AI_ENABLED=True)
+    async def test_ai_fills_missing_fields_but_never_swaps_them(self):
+        lines = [
+            "Experiencia profesional",
+            "Puesto: Dependienta",
+            "Funciones: venta y caja en Zara Gran Vía",
+            "Duración: Del 1/03/2018 a 30/06/2019",
+            "Puesto: Camarero en Bar Pepe",
+            "Duración: 2015 - 2016",
+            *SAMPLE_CV_LINES[16:],
+        ]
+
+        async def fake_extract(sem, task, text):
+            if task == "employer":
+                return "Dependienta" if "Dependienta" in text else "Bar Pepe"  # first answer is wrong
+            return "NONE"
+
+        with mock.patch.object(ai, "_extract", fake_extract):
+            data, _ = await importer.import_pdf(make_pdf(SAMPLE_CV_LINES[:6] + lines))
+        jobs = next(s for s in data["sections"] if s["type"] == "experience")["items"]
+        self.assertEqual([j["organization"] for j in jobs], ["", "Bar Pepe"])  # the job title is rejected
