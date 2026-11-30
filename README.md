@@ -60,6 +60,11 @@ Run the tests with:
 uv run manage.py test
 ```
 
+The suite includes browser tests (`cvs/tests_ui.py`) that drive a headless
+Firefox through Marionette, the automation protocol built into Firefox, so no
+extra package or driver is needed. They are skipped when Firefox is not
+installed; set `CV_SKIP_UI_TESTS=1` to skip them explicitly.
+
 ## Configuration
 
 All settings come from environment variables:
