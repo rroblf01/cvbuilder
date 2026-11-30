@@ -7,6 +7,7 @@ app_name = "cvs"
 urlpatterns = [
     path("", views.cv_list, name="list"),
     path("nuevo/", views.cv_create, name="create"),
+    path("importar/", views.cv_import, name="import"),
     path("<int:pk>/", views.cv_edit, name="edit"),
     path("<int:pk>/guardar/", views.cv_save, name="save"),
     path("<int:pk>/duplicar/", views.cv_duplicate, name="duplicate"),

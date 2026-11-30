@@ -2,6 +2,7 @@ import copy
 import json
 from dataclasses import asdict
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -14,7 +15,7 @@ from pydantic import ValidationError
 
 from cvbuilder.asyncutils import arender
 
-from . import ai, checks, keywords
+from . import ai, checks, importer, keywords
 from .models import CV
 from .render import plain_text
 from .schema import normalize
@@ -183,3 +184,52 @@ async def ai_offer(request, pk: int):
         len(w) > 3 and fold(w) in fold(offer) for w in headline.split())
     result["ai_used"] = bool(ai_keywords)
     return JsonResponse(result)
+
+
+def _read_upload(request) -> tuple[bytes | None, str]:
+    """Blocking: parses the multipart body and reads the uploaded file (may be a temp file on disk)."""
+    upload = request.FILES.get("file")
+    if upload is None:
+        return None, ""
+    if upload.size > importer.MAX_PDF_BYTES:
+        return b"", upload.name
+    return upload.read(), upload.name
+
+
+@login_required
+@require_POST
+async def cv_import(request):
+    """Create a CV from an uploaded PDF."""
+    user = await request.auser()
+    if await CV.objects.filter(owner=user).acount() >= MAX_CVS_PER_USER:
+        messages.error(request, f"Has alcanzado el máximo de {MAX_CVS_PER_USER} CVs.")
+        return redirect("cvs:list")
+    data, filename = await sync_to_async(_read_upload, thread_sensitive=False)(request)
+    if data is None:
+        messages.error(request, "Selecciona un archivo PDF.")
+        return redirect("cvs:list")
+    language = request.POST.get("language") if request.POST.get("language") in ("es", "en") else "es"
+    try:
+        if not data:
+            raise importer.ImportError_("El PDF ocupa más de 5 MB.")
+        cv_data, report = await importer.import_pdf(data, language)
+        cv_data = normalize(cv_data)
+    except importer.ImportError_ as exc:
+        messages.error(request, str(exc))
+        return redirect("cvs:list")
+
+    stem = filename.rsplit(".", 1)[0].strip() or "CV"
+    cv = CV(owner=user, title=f"Importado: {stem}"[:120], structure="chronological", language=language,
+            data=cv_data)
+    await cv.asave()
+
+    labels = {"experience": ("experiencia", "experiencias"), "education": ("formación", "formaciones"),
+              "certifications": ("certificación", "certificaciones"), "projects": ("proyecto", "proyectos"),
+              "languages": ("idioma", "idiomas"), "custom": ("otro", "otros")}
+    found = [f"{n} {labels[k][n != 1]}" for k, n in report.sections.items() if k in labels and n]
+    summary = ", ".join(found) if found else "pocos datos"
+    messages.success(request, f"CV importado ({summary}{', con ayuda de la IA' if report.ai_used else ''}). "
+                              "Revisa cada sección: la importación automática puede equivocarse.")
+    for warning in report.warnings:
+        messages.warning(request, warning)
+    return redirect("cvs:edit", pk=cv.pk)

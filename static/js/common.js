@@ -6,6 +6,20 @@
     const form = event.target;
     if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) {
       event.preventDefault();
+      return;
+    }
+    // Long running forms (PDF import): show progress and avoid double submits.
+    if (form.dataset.busyLabel) {
+      const submit = form.querySelector("[type=submit]");
+      if (submit) {
+        submit.disabled = true;
+        submit.textContent = form.dataset.busyLabel;
+      }
+      const note = form.querySelector(".busy-note");
+      if (note) {
+        note.hidden = false;
+        note.classList.add("loading");
+      }
     }
   });
 

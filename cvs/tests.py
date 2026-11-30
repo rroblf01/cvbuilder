@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from . import ai, checks, keywords, verbs
+from . import ai, checks, importer, keywords, verbs
 from .models import CV
 from .schema import normalize
 from .structures import STRUCTURES, initial_data
@@ -224,3 +224,144 @@ class ViewTests(TestCase):
         body = response.json()
         self.assertIn("AWS", body["missing"])
         self.assertIn("Django", body["present"])
+
+
+def make_pdf(lines: list[str]) -> bytes:
+    """Minimal one-page PDF with the given lines (Helvetica, WinAnsi), for import tests."""
+    def esc(text: str) -> str:
+        return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    ops = ["BT", "/F1 10 Tf", "12 TL", "50 800 Td"]
+    for line in lines:
+        ops.append(f"({esc(line)}) Tj T*")
+    ops.append("ET")
+    stream = "\n".join(ops).encode("cp1252")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> "
+        b"/Contents 4 0 R >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    out += b"".join(f"{o:010d} 00000 n \n".encode() for o in offsets)
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return bytes(out)
+
+
+SAMPLE_CV_LINES = [
+    "Laura Martín Gómez",
+    "Desarrolladora Backend",
+    "laura@example.com | +34 600 123 456 | Valencia, España",
+    "linkedin.com/in/lauramartin",
+    "PERFIL",
+    "Desarrolladora backend con 6 años de experiencia en Python y Django para el sector fintech.",
+    "EXPERIENCIA",
+    "Acme Fintech",
+    "Senior Backend Developer",
+    "mar 2021 - actualidad",
+    "- Reduje la latencia de la API un 40% migrando a Redis.",
+    "- Lideré un equipo de 4 personas.",
+    "Startup SL",
+    "Programadora junior",
+    "01/2018 - 02/2021",
+    "- Desarrollé la API de pagos con Django.",
+    "FORMACIÓN",
+    "Grado en Ingeniería Informática",
+    "Universidad de Valencia",
+    "2013 - 2017",
+    "HABILIDADES",
+    "Python, Django, PostgreSQL, Docker",
+    "IDIOMAS",
+    "Inglés - C1",
+    "Español - Nativo",
+]
+
+
+class ImporterUnitTests(TestCase):
+    def test_parse_month(self):
+        self.assertEqual(importer.parse_month("jun 2020"), ("2020-06", False))
+        self.assertEqual(importer.parse_month("Septiembre de 2019"), ("2019-09", False))
+        self.assertEqual(importer.parse_month("03/2021"), ("2021-03", False))
+        self.assertEqual(importer.parse_month("2017", is_end=True), ("2017-12", False))
+        self.assertEqual(importer.parse_month("Actualidad"), ("", True))
+
+    def test_headings(self):
+        self.assertEqual(importer.heading_kind("EXPERIENCIA/CARRERA"), "experience")
+        self.assertEqual(importer.heading_kind("Certiﬁcados"), "certifications")
+        self.assertIsNone(importer.heading_kind("proyectos."))
+        self.assertIsNone(importer.heading_kind("Experiencia en Python durante 5 años"))
+
+    def test_two_columns_are_linearised(self):
+        rows = [f"{left:<40}{right}" for left, right in [
+            ("Ana Pérez", "Perfil"), ("CONTACTO", "Ingeniera con 5 años de experiencia en datos."),
+            ("ana@mail.com", "Especializada en SQL y Python para retail."), ("600 000 000", "Logros"),
+            ("Idiomas", "Reduje costes un 10%."), ("Inglés C1", "Automaticé informes semanales."),
+        ]] + [" " * 40 + "Más texto del perfil en la columna derecha."] * 3
+        lines = importer.linearize_page("\n".join(rows))
+        cleaned = [l.strip() for l in lines if l.strip()]
+        self.assertEqual(cleaned[:6], ["Ana Pérez", "CONTACTO", "ana@mail.com", "600 000 000", "Idiomas", "Inglés C1"])
+        self.assertEqual(cleaned[6], "Perfil")
+
+    def test_single_column_is_untouched(self):
+        text = "\n".join(["Juan López", "Experiencia", "Camarero en Bar Pepe", "2019 - 2020"] * 3)
+        self.assertEqual(importer.linearize_page(text), text.splitlines())
+
+
+@override_settings(AI_ENABLED=False)
+class ImportTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ana", password="clave-segura-123")
+
+    async def test_import_pdf_builds_sections(self):
+        data, report = await importer.import_pdf(make_pdf(SAMPLE_CV_LINES))
+        clean = normalize(data)
+        personal = clean["personal"]
+        self.assertEqual(personal["full_name"], "Laura Martín Gómez")
+        self.assertEqual(personal["headline"], "Desarrolladora Backend")
+        self.assertEqual(personal["email"], "laura@example.com")
+        self.assertEqual(personal["phone"], "+34 600 123 456")
+        self.assertEqual(personal["links"][0]["url"], "https://linkedin.com/in/lauramartin")
+        sections = {s["type"]: s for s in clean["sections"]}
+        self.assertIn("fintech", sections["summary"]["text"])
+        jobs = sections["experience"]["items"]
+        self.assertEqual([(j["role"], j["organization"]) for j in jobs],
+                         [("Senior Backend Developer", "Acme Fintech"), ("Programadora junior", "Startup SL")])
+        self.assertTrue(jobs[0]["current"])
+        self.assertEqual((jobs[1]["start"], jobs[1]["end"]), ("2018-01", "2021-02"))
+        self.assertEqual(jobs[0]["bullets"].splitlines()[0], "Reduje la latencia de la API un 40% migrando a Redis.")
+        education = sections["education"]["items"][0]
+        self.assertEqual((education["degree"], education["institution"]),
+                         ("Grado en Ingeniería Informática", "Universidad de Valencia"))
+        self.assertEqual(sections["skills"]["items"][0]["keywords"], "Python, Django, PostgreSQL, Docker")
+        self.assertEqual([(l["language"], l["level"]) for l in sections["languages"]["items"]],
+                         [("Inglés", "C1"), ("Español", "Nativo")])
+        self.assertFalse(report.ai_used)
+
+    async def test_rejects_non_pdf_and_empty_pdf(self):
+        with self.assertRaises(importer.ImportError_):
+            await importer.import_pdf(b"hola")
+        with self.assertRaises(importer.ImportError_):
+            await importer.import_pdf(make_pdf(["Hola"]))
+
+    async def test_import_view(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        await self.async_client.aforce_login(self.user)
+        upload = SimpleUploadedFile("mi-cv.pdf", make_pdf(SAMPLE_CV_LINES), content_type="application/pdf")
+        response = await self.async_client.post(reverse("cvs:import"), {"file": upload, "language": "es"})
+        cv = await CV.objects.aget(owner=self.user)
+        self.assertRedirects(response, reverse("cvs:edit", args=[cv.pk]), fetch_redirect_response=False)
+        self.assertEqual(cv.title, "Importado: mi-cv")
+        self.assertEqual(cv.data["personal"]["full_name"], "Laura Martín Gómez")
+
+        bad = SimpleUploadedFile("x.pdf", b"not a pdf", content_type="application/pdf")
+        response = await self.async_client.post(reverse("cvs:import"), {"file": bad})
+        self.assertRedirects(response, reverse("cvs:list"), fetch_redirect_response=False)
+        self.assertEqual(await CV.objects.filter(owner=self.user).acount(), 1)

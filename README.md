@@ -5,6 +5,7 @@ ATS / AI screening tools that read them first.
 
 - **Accounts**: sign up, log in, and keep a private list of CVs.
 - **CV list**: create, edit, duplicate (to tailor a CV to each job offer) and delete.
+- **PDF import**: upload an existing CV in PDF and get an editable draft.
 - **Simple editor** generated from a section catalogue: personal data, summary,
   experience, education, skills, languages, projects, certifications and a free
   section. Sections can be renamed, reordered, hidden or removed.
@@ -117,3 +118,21 @@ opinion. The prompts were chosen by measuring them on a labelled set of CV lines
 
 All model calls are async, limited by a semaphore and a global timeout. If the
 model is unavailable, the app keeps working without AI.
+
+### PDF import (`cvs/importer.py`)
+
+1. [pypdf](https://pypi.org/project/pypdf/) extracts the text in *layout* mode
+   (in a worker thread, with a time limit) plus the links stored in the PDF
+   annotations. Two-column layouts are detected from the text positions and
+   read column by column, so a sidebar is not mixed with the main content.
+2. A deterministic parser finds section titles, date ranges (which separate
+   the entries of experience, education…), skill lists, languages with levels,
+   email, phone and links.
+3. The model only resolves what rules cannot, with grounded extraction: which
+   header line is the job title and which the company, the degree, the name and
+   the headline. Role keywords take precedence and any model failure falls back
+   to heuristics.
+
+Only PDFs with selectable text can be imported (scanned CVs are rejected, and
+an ATS could not read them either). The result is a draft for the user to
+review.
