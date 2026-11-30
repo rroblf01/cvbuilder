@@ -129,6 +129,17 @@ opinion. The prompts were chosen by measuring them on a labelled set of CV lines
 All model calls are async, limited by a semaphore and a global timeout. If the
 model is unavailable, the app keeps working without AI.
 
+### Not found pages (`cvbuilder/errors.py`)
+
+The same policy applies with `DEBUG` on or off (a catch-all route handles
+unknown URLs and a middleware handles `Http404` raised by views):
+
+- `/preview/...` without a published CV: a "CV not available" page (404).
+- Requests from the editor (JSON): a JSON 404.
+- Static files and photos: a plain 404.
+- Anything else: redirect to the home page with a message. A CV owned by
+  someone else is treated exactly like a missing one.
+
 ### PDF import (`cvs/importer.py`)
 
 1. [pypdf](https://pypi.org/project/pypdf/) extracts the text in *layout* mode

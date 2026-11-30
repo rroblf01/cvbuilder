@@ -1,23 +1,32 @@
 """
-Error handlers (400, 403, 404, 500 and CSRF failures).
+Error handling.
 
-* Requests made by the editor's JavaScript (JSON) get a JSON error with a
-  readable message; browsers get a friendly HTML page.
-* The 404 message depends on what was requested (a public link, a CV, a
-  disabled sign-up...). A CV that belongs to someone else gets the same
-  answer as one that does not exist, so its existence is never revealed.
+404 policy (the same with DEBUG on or off):
 
-Django calls these synchronous handlers through ``sync_to_async`` when it
-runs under ASGI, so rendering never blocks the event loop. The pages do not
-touch the database (no request context processors), so they also work when
-the database is the cause of a 500.
+* ``/preview/...`` (public links): a dedicated "CV not available" page with a
+  404 status. Visitors usually have no account, so they are not redirected.
+* Requests made by the editor's JavaScript (JSON): a JSON 404.
+* Static files and photos: a plain 404 (redirecting an image to a page makes
+  no sense).
+* Everything else: redirect to the home page (the CV list, or the login page)
+  with a message explaining what happened. A CV that belongs to someone else
+  is treated exactly like one that does not exist.
+
+Unknown URLs reach ``fallback`` through a catch-all route, and ``Http404``
+raised inside views is converted by ``NotFoundMiddleware``; ``handler404``
+stays as a safety net. The other handlers (400, 403, 500, CSRF) render a
+friendly page that does not touch the database. Django runs these sync
+handlers through ``sync_to_async`` under ASGI, so they never block the loop.
 """
 
 import re
 
-from django.http import HttpResponse, JsonResponse
+from asgiref.sync import markcoroutinefunction, sync_to_async
+from django.conf import settings
+from django.contrib import messages
+from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.template.loader import render_to_string
-from django.urls import reverse
+from django.urls import Resolver404, resolve, reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 
 CV_PATH_RE = re.compile(r"^/\d+/")
@@ -28,7 +37,7 @@ def wants_json(request) -> bool:
     return "application/json" in accept or request.content_type == "application/json"
 
 
-def _respond(request, status: int, title: str, message: str, actions: list[tuple[str, str]] | None = None):
+def _page(request, status: int, title: str, message: str, actions: list[tuple[str, str]] | None = None):
     if wants_json(request):
         return JsonResponse({"error": title, "detail": message}, status=status)
     content = render_to_string("errors/error.html", {
@@ -40,39 +49,99 @@ def _respond(request, status: int, title: str, message: str, actions: list[tuple
     return response
 
 
-def page_not_found(request, exception=None):
+def _redirect_home(request, text: str, to: str = "/") -> HttpResponse:
+    try:
+        messages.warning(request, text)
+    except messages.MessageFailure:  # messages middleware not available for this request
+        pass
+    return HttpResponseRedirect(to)
+
+
+def public_not_found_response(request) -> HttpResponse:
+    return _page(request, 404, "Este CV no está disponible",
+                 "El enlace no existe o su dueño lo ha despublicado. Pide a quien te lo envió el enlace "
+                 "actualizado.", actions=[])
+
+
+def not_found_response(request) -> HttpResponse:
+    """Decide how to answer a 404 (see the module docstring)."""
     path = request.path
     if path.startswith("/preview/"):
-        return _respond(request, 404, "Este CV no está disponible",
-                        "El enlace no existe o su dueño lo ha despublicado. Pide a quien te lo envió el enlace "
-                        "actualizado.", actions=[])
-    if CV_PATH_RE.match(path):
-        return _respond(request, 404, "No encontramos este CV",
-                        "Puede que se haya eliminado (quizá desde otra pestaña) o que no tengas acceso a él.",
-                        actions=[("Ir a mis CVs", reverse("cvs:list"))])
+        return public_not_found_response(request)
+    if wants_json(request):
+        return JsonResponse({"error": "not_found", "detail": "No existe o no tienes acceso."}, status=404)
+    if path.startswith(settings.STATIC_URL if settings.STATIC_URL.startswith("/") else f"/{settings.STATIC_URL}") \
+            or path.rstrip("/").endswith("/foto"):
+        return HttpResponse("Not found", status=404, content_type="text/plain; charset=utf-8")
     if path.startswith(reverse("accounts:signup")):
-        return _respond(request, 404, "Registro desactivado",
-                        "En este servidor no se pueden crear cuentas nuevas. Si ya tienes una, entra con ella.",
-                        actions=[("Entrar", reverse("accounts:login"))])
-    if path.startswith("/static/"):
-        return _respond(request, 404, "Archivo no encontrado", "Este recurso no existe.", actions=[])
-    return _respond(request, 404, "Página no encontrada",
-                    "La dirección no existe. Puede que el enlace esté mal escrito o que la página se haya movido.",
-                    actions=[("Ir a mis CVs", reverse("cvs:list"))])
+        return _redirect_home(request, "El registro de cuentas está desactivado en este servidor.",
+                              to=reverse("accounts:login"))
+    if CV_PATH_RE.match(path):
+        return _redirect_home(request, "No encontramos ese CV: puede que se haya eliminado o que no tengas acceso.")
+    return _redirect_home(request, "La página que buscabas no existe. Te hemos traído al inicio.")
+
+
+# --- Views ------------------------------------------------------------------------------------
+
+
+async def public_not_found(request, *args, **kwargs):
+    """Any /preview/... URL that does not match a published CV."""
+    return await sync_to_async(public_not_found_response)(request)
+
+
+async def fallback(request, *args, **kwargs):
+    """Catch-all route for unknown URLs."""
+    path = request.path
+    # Keep APPEND_SLASH working: "/cuenta/login" -> "/cuenta/login/" (the catch-all would hide it).
+    if settings.APPEND_SLASH and not path.endswith("/"):
+        try:
+            match = resolve(path + "/")
+        except Resolver404:
+            match = None
+        if match and match.func is not fallback:
+            query = request.META.get("QUERY_STRING", "")
+            return HttpResponseRedirect(path + "/" + (f"?{query}" if query else ""), status=308)
+    return await sync_to_async(not_found_response)(request)
+
+
+class NotFoundMiddleware:
+    """Apply the 404 policy to ``Http404`` raised inside views (Django skips handler404 when DEBUG is on)."""
+
+    async_capable = True
+    sync_capable = False
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+        markcoroutinefunction(self)  # tells Django this middleware instance is async
+
+    async def __call__(self, request):
+        return await self.get_response(request)
+
+    async def process_exception(self, request, exception):
+        if isinstance(exception, Http404):
+            return await sync_to_async(not_found_response)(request)
+        return None
+
+
+# --- Handlers (configured in urls.py) ----------------------------------------------------------
+
+
+def page_not_found(request, exception=None):
+    return not_found_response(request)
 
 
 def bad_request(request, exception=None):
-    return _respond(request, 400, "Petición no válida",
-                    "No hemos podido procesar la petición. Vuelve a intentarlo desde la página anterior.")
+    return _page(request, 400, "Petición no válida",
+                 "No hemos podido procesar la petición. Vuelve a intentarlo desde la página anterior.")
 
 
 def permission_denied(request, exception=None):
-    return _respond(request, 403, "Acceso denegado", "No tienes permiso para ver esta página.")
+    return _page(request, 403, "Acceso denegado", "No tienes permiso para ver esta página.")
 
 
 def server_error(request):
-    return _respond(request, 500, "Algo ha fallado",
-                    "Ha ocurrido un error inesperado. Ya está registrado; inténtalo de nuevo en unos minutos.")
+    return _page(request, 500, "Algo ha fallado",
+                 "Ha ocurrido un error inesperado. Ya está registrado; inténtalo de nuevo en unos minutos.")
 
 
 def _back_url(request) -> str:
@@ -85,7 +154,7 @@ def _back_url(request) -> str:
 
 
 def csrf_failure(request, reason=""):
-    return _respond(request, 403, "La sesión ha caducado",
-                    "La página llevaba mucho tiempo abierta o las cookies han cambiado. Recarga la página y "
-                    "vuelve a intentarlo (los cambios ya guardados no se pierden).",
-                    actions=[("Volver a la página", _back_url(request))])
+    return _page(request, 403, "La sesión ha caducado",
+                 "La página llevaba mucho tiempo abierta o las cookies han cambiado. Recarga la página y "
+                 "vuelve a intentarlo (los cambios ya guardados no se pierden).",
+                 actions=[("Volver a la página", _back_url(request))])

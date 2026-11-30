@@ -1,6 +1,7 @@
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
 
+from cvbuilder import errors
 from cvs import views as cv_views
 
 urlpatterns = [
@@ -9,7 +10,10 @@ urlpatterns = [
     # Public share links (outside the "cvs" namespace: no login required).
     path("preview/<slug:slug>/", cv_views.public_preview, name="public_preview"),
     path("preview/<slug:slug>/foto/", cv_views.public_photo, name="public_photo"),
+    re_path(r"^preview/", errors.public_not_found, name="public_not_found"),
     path("", include("cvs.urls")),
+    # Must stay last: unknown URLs follow the 404 policy in cvbuilder/errors.py.
+    re_path(r"^", errors.fallback, name="fallback"),
 ]
 
 handler400 = "cvbuilder.errors.bad_request"

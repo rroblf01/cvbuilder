@@ -176,11 +176,12 @@ class ViewTests(TestCase):
 
     async def test_other_users_cannot_access(self):
         await self.async_client.aforce_login(self.other)
-        for name in ("cvs:edit", "cvs:preview", "cvs:text"):
+        # Not found (and not revealed): redirected to the home page.
+        for name in ("cvs:edit", "cvs:preview", "cvs:text", "cvs:export"):
             response = await self.async_client.get(reverse(name, args=[self.cv.pk]))
-            self.assertEqual(response.status_code, 404)
+            self.assertRedirects(response, "/", fetch_redirect_response=False)
         response = await self.async_client.post(reverse("cvs:delete", args=[self.cv.pk]))
-        self.assertEqual(response.status_code, 404)
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
         self.assertTrue(await CV.objects.filter(pk=self.cv.pk).aexists())
 
     async def test_duplicate_and_delete(self):
@@ -560,27 +561,55 @@ class ErrorPageTests(TestCase):
         self.cv = CV.build(self.user, "Mi CV", "chronological")
         self.cv.save()
 
-    async def test_unknown_url(self):
-        response = await self.async_client.get("/no-existe/")
-        self.assertEqual(response.status_code, 404)
-        self.assertContains(response, "Página no encontrada", status_code=404)
-        self.assertEqual(response["X-Robots-Tag"], "noindex")
+    async def messages_after(self, response):
+        follow = await self.async_client.get(response["Location"])
+        return [str(m) for m in follow.context["messages"]] if follow.context else follow.content.decode()
 
-    async def test_unpublished_link(self):
+    async def test_unknown_url_redirects_home(self):
+        await self.async_client.aforce_login(self.user)
+        response = await self.async_client.get("/no-existe/")
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertIn("La página que buscabas no existe", str(await self.messages_after(response)))
+
+    async def test_missing_trailing_slash_still_works(self):
+        response = await self.async_client.get("/cuenta/login")
+        self.assertEqual((response.status_code, response["Location"]), (308, "/cuenta/login/"))
+        response = await self.async_client.get("/preview")
+        self.assertEqual(response["Location"], "/preview/")
+
+    async def test_public_link_not_found_page(self):
+        for url in ("/preview/nadie/", "/preview/", "/preview/a/b/c/", "/preview/nadie/foto/"):
+            response = await self.async_client.get(url)
+            self.assertContains(response, "Este CV no está disponible", status_code=404, msg_prefix=url)
+            self.assertEqual(response["X-Robots-Tag"], "noindex")
+
+    @override_settings(DEBUG=True)
+    async def test_policy_is_the_same_with_debug(self):
         response = await self.async_client.get("/preview/nadie/")
         self.assertContains(response, "Este CV no está disponible", status_code=404)
-
-    async def test_cv_of_another_user_looks_missing(self):
         await self.async_client.aforce_login(self.other)
         response = await self.async_client.get(reverse("cvs:edit", args=[self.cv.pk]))
-        self.assertContains(response, "No encontramos este CV", status_code=404)
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+
+    async def test_cv_of_another_user_redirects_like_a_missing_one(self):
+        await self.async_client.aforce_login(self.other)
+        foreign = await self.async_client.get(reverse("cvs:edit", args=[self.cv.pk]))
         missing = await self.async_client.get(reverse("cvs:edit", args=[999999]))
-        self.assertEqual(missing.content, response.content)
+        self.assertRedirects(foreign, "/", fetch_redirect_response=False)
+        self.assertRedirects(missing, "/", fetch_redirect_response=False)
+        self.assertIn("No encontramos ese CV", str(await self.messages_after(foreign)))
+
+    async def test_images_and_static_keep_plain_404(self):
+        await self.async_client.aforce_login(self.other)
+        response = await self.async_client.get(reverse("cvs:photo", args=[self.cv.pk]))
+        self.assertEqual(response.status_code, 404)
+        response = await self.async_client.get("/static/no-existe.css")
+        self.assertEqual(response.status_code, 404)
 
     @override_settings(ALLOW_SIGNUP=False)
-    async def test_signup_disabled(self):
+    async def test_signup_disabled_redirects_to_login(self):
         response = await self.async_client.get(reverse("accounts:signup"))
-        self.assertContains(response, "Registro desactivado", status_code=404)
+        self.assertRedirects(response, reverse("accounts:login"), fetch_redirect_response=False)
 
     @override_settings(DEBUG=True)
     async def test_api_404_is_json_even_in_debug(self):
@@ -594,7 +623,7 @@ class ErrorPageTests(TestCase):
 
     async def test_json_404_for_fetch_requests(self):
         response = await self.async_client.get("/no-existe/", headers={"Accept": "application/json"})
-        self.assertEqual(response.json()["error"], "Página no encontrada")
+        self.assertEqual((response.status_code, response.json()["error"]), (404, "not_found"))
 
     async def test_csrf_failure(self):
         from django.test import AsyncClient
