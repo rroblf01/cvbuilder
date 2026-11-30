@@ -761,16 +761,47 @@
         t.setAttribute("aria-selected", String(t === tab));
       });
       document.querySelectorAll(".tab-panel").forEach((p) => { p.hidden = p.dataset.panel !== activeTab; });
-      if (activeTab === "preview") refreshPreview(true);
+      if (activeTab === "preview") refreshPreview("visible");
     });
   });
 
+  // A second, off-screen frame with a desktop width measures the page count after every save
+  // (a hidden display:none iframe is not laid out, so the visible preview cannot be used for that).
+  const measureFrame = h("iframe", { title: "", "aria-hidden": "true", tabindex: "-1" });
+  Object.assign(measureFrame.style, { position: "absolute", left: "-10000px", top: "0", width: "1100px",
+    height: "800px", visibility: "hidden", border: "0" });
+  document.body.append(measureFrame);
+
+  let previewTimer = null;
   function refreshPreview(force) {
-    if (activeTab !== "preview" && !force) return;
-    const scrollY = frame.contentWindow ? frame.contentWindow.scrollY : 0;
-    frame.addEventListener("load", () => frame.contentWindow.scrollTo(0, scrollY), { once: true });
-    frame.src = `${frame.dataset.src}?t=${Date.now()}`;
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => {
+      measureFrame.src = `${frame.dataset.src}?measure=1&t=${Date.now()}`;
+      if (activeTab === "preview" || force === "visible") {
+        const scrollY = frame.contentWindow ? frame.contentWindow.scrollY : 0;
+        frame.addEventListener("load", () => frame.contentWindow.scrollTo(0, scrollY), { once: true });
+        frame.src = `${frame.dataset.src}?t=${Date.now()}`;
+      }
+    }, force ? 0 : 1200);
   }
+
+  function showPages(pages) {
+    for (const id of ["pages-indicator", "pages-indicator-design"]) {
+      const el = document.getElementById(id);
+      el.hidden = false;
+      el.dataset.state = pages > 2 ? "warn" : "ok";
+      el.textContent = pages > 2
+        ? `Extensión estimada: ≈ ${pages} páginas. Lo recomendable son 1-2: recorta lo menos relevante para el puesto.`
+        : `Extensión estimada: ≈ ${pages} página${pages > 1 ? "s" : ""} ✓`;
+    }
+  }
+
+  measureFrame.addEventListener("load", () => {
+    const doc = measureFrame.contentDocument;
+    if (!doc) return;
+    const read = () => doc.documentElement.dataset.pages && showPages(Number(doc.documentElement.dataset.pages));
+    if (!read()) doc.addEventListener("cv:pages", (event) => showPages(event.detail), { once: true });
+  });
 
   // ---------------------------------------------------------------- design
   function renderDesign() {
@@ -1103,4 +1134,5 @@
   renderReview(lastReview);
   renderDesign();
   setPreviousVersion(previousVersion);
+  refreshPreview(true);  // loads the preview in the background to measure the page count
 })();

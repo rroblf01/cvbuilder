@@ -63,6 +63,7 @@
           para ti e ignora el resto.</p>
       </div>
     </div>
+    <p class="pages-indicator" id="pages-indicator" hidden></p>
     <label class="toggle small"><input type="checkbox" id="show-dismissed"> Mostrar ignoradas</label>
     <ul id="findings" class="findings"></ul>
     <details class="guide">
@@ -95,6 +96,7 @@
       </div>
       <p class="small" id="share-status" role="status" aria-live="polite"></p>
     </section>
+    <p class="pages-indicator" id="pages-indicator-design" hidden></p>
     <div class="preview-actions">
       <a class="btn btn-sm" href="{% url 'cvs:preview' cv.pk %}" target="_blank" rel="noopener">Abrir / Imprimir PDF</a>
       <a class="btn btn-sm btn-ghost" href="{% url 'cvs:text' cv.pk %}" target="_blank" rel="noopener"
