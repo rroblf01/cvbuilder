@@ -37,7 +37,7 @@ ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]")
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 
 AI_ENABLED = env_bool("CV_AI_ENABLED", True)
-AI_MODEL = os.environ["OLLAMA_MODEL"]
+AI_MODEL = os.getenv("OLLAMA_MODEL")
 AI_TIMEOUT = float(os.environ.get("CV_AI_TIMEOUT", "45"))
 AI_CONCURRENCY = int(os.environ.get("CV_AI_CONCURRENCY", "4"))
 
