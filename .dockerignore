@@ -1,0 +1,13 @@
+.git
+.venv
+.ruff_cache
+**/__pycache__
+*.py[oc]
+staticfiles
+*.sqlite3
+db.sqlite3-journal
+.env
+.env.*
+media
+.idea
+.vscode
