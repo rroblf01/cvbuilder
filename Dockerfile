@@ -12,9 +12,9 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
 WORKDIR /app
 
-COPY --chown=app:app pyproject.toml uv.lock ./
+COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 
-COPY --chown=app:app . .
+COPY . .
 
 CMD ["saltare", "cvbuilder.asgi:application", "--host", "0.0.0.0", "--port", "8000"]
