@@ -145,13 +145,18 @@ input:disabled { opacity: .5; }
 .topbar-user form { margin: 0; }
 .container { max-width: 1080px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
 
-.flash-container { position: fixed; top: 4rem; right: 1rem; z-index: 50; display: grid; gap: .5rem; }
+/* The container never takes clicks: only the visible messages do (it sits over the editor tabs). */
+.flash-container {
+  position: fixed; top: 4rem; right: 1rem; z-index: 50; display: grid; gap: .5rem;
+  max-width: min(420px, calc(100vw - 2rem)); pointer-events: none;
+}
 .flash {
   padding: .6rem 1rem; border-radius: 8px; background: var(--surface); box-shadow: var(--shadow);
   border-left: 4px solid var(--primary); transition: opacity .5s;
 }
 .flash-success { border-color: var(--ok); }
 .flash-error { border-color: var(--danger); }
+.flash { pointer-events: auto; cursor: pointer; }
 .flash-hide { opacity: 0; pointer-events: none; }
 
 /* ---------- auth ---------- */

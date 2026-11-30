@@ -34,10 +34,23 @@
     if (closer) closer.closest("dialog").close();
   });
 
-  // Flash messages fade out after a while.
-  setTimeout(() => {
-    document.querySelectorAll(".flash").forEach((el) => el.classList.add("flash-hide"));
-  }, 5000);
+  // Flash messages: click to close; they fade out after a time that depends on their length
+  // and are then removed, so they never keep covering the page.
+  function dismiss(el) {
+    if (el.classList.contains("flash-hide")) return;
+    el.classList.add("flash-hide");
+    setTimeout(() => {
+      const container = el.parentElement;
+      el.remove();
+      if (container && !container.children.length) container.remove();
+    }, 500);
+  }
+  document.querySelectorAll(".flash").forEach((el) => {
+    el.title = "Cerrar";
+    el.addEventListener("click", () => dismiss(el));
+    const delay = Math.min(12000, 4000 + el.textContent.length * 50);
+    setTimeout(() => dismiss(el), delay);
+  });
 })();
 
 /** CSRF token rendered by Django in any form of the page. */
