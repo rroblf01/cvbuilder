@@ -11,3 +11,8 @@ urlpatterns = [
     path("preview/<slug:slug>/foto/", cv_views.public_photo, name="public_photo"),
     path("", include("cvs.urls")),
 ]
+
+handler400 = "cvbuilder.errors.bad_request"
+handler403 = "cvbuilder.errors.permission_denied"
+handler404 = "cvbuilder.errors.page_not_found"
+handler500 = "cvbuilder.errors.server_error"

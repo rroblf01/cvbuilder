@@ -551,3 +551,56 @@ class ShareTests(TestCase):
         clone = await CV.objects.exclude(pk=self.cv.pk).aget(owner=self.user)
         self.assertIsNone(clone.public_slug)
         self.assertFalse(clone.is_public)
+
+
+class ErrorPageTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ana", password="clave-segura-123")
+        self.other = User.objects.create_user("luis", password="clave-segura-123")
+        self.cv = CV.build(self.user, "Mi CV", "chronological")
+        self.cv.save()
+
+    async def test_unknown_url(self):
+        response = await self.async_client.get("/no-existe/")
+        self.assertEqual(response.status_code, 404)
+        self.assertContains(response, "Página no encontrada", status_code=404)
+        self.assertEqual(response["X-Robots-Tag"], "noindex")
+
+    async def test_unpublished_link(self):
+        response = await self.async_client.get("/preview/nadie/")
+        self.assertContains(response, "Este CV no está disponible", status_code=404)
+
+    async def test_cv_of_another_user_looks_missing(self):
+        await self.async_client.aforce_login(self.other)
+        response = await self.async_client.get(reverse("cvs:edit", args=[self.cv.pk]))
+        self.assertContains(response, "No encontramos este CV", status_code=404)
+        missing = await self.async_client.get(reverse("cvs:edit", args=[999999]))
+        self.assertEqual(missing.content, response.content)
+
+    @override_settings(ALLOW_SIGNUP=False)
+    async def test_signup_disabled(self):
+        response = await self.async_client.get(reverse("accounts:signup"))
+        self.assertContains(response, "Registro desactivado", status_code=404)
+
+    @override_settings(DEBUG=True)
+    async def test_api_404_is_json_even_in_debug(self):
+        await self.async_client.aforce_login(self.user)
+        url = reverse("cvs:save", args=[self.cv.pk])
+        await self.cv.adelete()
+        response = await self.async_client.post(url, json.dumps({"version": 1, "data": {}}),
+                                                content_type="application/json")
+        self.assertEqual(response.status_code, 404)
+        self.assertIn("eliminado", response.json()["detail"])
+
+    async def test_json_404_for_fetch_requests(self):
+        response = await self.async_client.get("/no-existe/", headers={"Accept": "application/json"})
+        self.assertEqual(response.json()["error"], "Página no encontrada")
+
+    async def test_csrf_failure(self):
+        from django.test import AsyncClient
+
+        client = AsyncClient(enforce_csrf_checks=True)
+        response = await client.post(reverse("accounts:login"), {"username": "a", "password": "b"})
+        self.assertContains(response, "La sesión ha caducado", status_code=403)
+        response = await client.post(reverse("accounts:login"), "{}", content_type="application/json")
+        self.assertEqual(response.json()["error"], "La sesión ha caducado")

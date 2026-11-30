@@ -1,5 +1,7 @@
 import copy
+import functools
 import json
+import logging
 import re
 from dataclasses import asdict
 
@@ -27,6 +29,7 @@ from .structures import STRUCTURES, editor_catalog
 from .textutils import cv_plain_text, fold
 
 MAX_CVS_PER_USER = 50
+logger = logging.getLogger(__name__)
 
 
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9])$")
@@ -38,6 +41,19 @@ def _public_url(request, cv: CV) -> str:
 
 def _suggest_slug(cv: CV) -> str:
     return slugify(cv.data.get("personal", {}).get("full_name", ""))[:40].strip("-") or f"cv-{cv.pk}"
+
+
+def json_errors(view):
+    """API views (called by the editor's JavaScript) always answer errors as JSON, even with DEBUG on."""
+    @functools.wraps(view)
+    async def wrapper(request, *args, **kwargs):
+        try:
+            return await view(request, *args, **kwargs)
+        except Http404:
+            return JsonResponse({"error": "not_found",
+                                 "detail": "Este CV ya no existe: puede que se haya eliminado desde otra pestaña."},
+                                status=404)
+    return wrapper
 
 
 def _photo_url(cv: CV) -> str:
@@ -136,6 +152,7 @@ async def cv_edit(request, pk: int):
 
 @login_required
 @require_POST
+@json_errors
 async def cv_save(request, pk: int):
     """Autosave endpoint. Uses optimistic locking through ``version``."""
     user = await request.auser()
@@ -144,7 +161,10 @@ async def cv_save(request, pk: int):
         version = int(body.get("version"))
         data = normalize(body.get("data") or {})
     except (TypeError, ValueError, ValidationError) as exc:
-        return JsonResponse({"error": "Datos no válidos.", "detail": str(exc)[:500]}, status=400)
+        logger.warning("Rejected CV save for %s: %s", pk, str(exc)[:500])
+        return JsonResponse({"error": "invalid", "detail": "Algún dato no es válido y no se ha guardado. Recarga la "
+                                                          "página; si se repite, revisa el último cambio."},
+                            status=400)
     title = str(body.get("title") or "").strip()[:120] or "CV sin título"
     language = body.get("language") if body.get("language") in ("es", "en") else "es"
 
@@ -152,7 +172,7 @@ async def cv_save(request, pk: int):
         data=data, title=title, language=language, version=F("version") + 1, updated_at=timezone.now())
     if not updated:
         if not await CV.objects.filter(pk=pk, owner=user).aexists():
-            return JsonResponse({"error": "No encontrado."}, status=404)
+            raise Http404
         return JsonResponse({"error": "conflict",
                              "detail": "Este CV se ha modificado en otra pestaña. Recarga para ver la última versión."},
                             status=409)
@@ -188,6 +208,7 @@ async def cv_export(request, pk: int):
 
 @login_required
 @require_POST
+@json_errors
 async def ai_review(request, pk: int):
     if not settings.AI_ENABLED:
         return JsonResponse({"error": "La IA está desactivada en este servidor."}, status=503)
@@ -199,6 +220,7 @@ async def ai_review(request, pk: int):
 
 @login_required
 @require_POST
+@json_errors
 async def ai_offer(request, pk: int):
     cv = await _get_cv(request, pk)
     offer = cv.data.get("target", {}).get("offer", "").strip()
@@ -291,6 +313,7 @@ def _read_photo_upload(request) -> bytes | None:
 
 @login_required
 @require_POST
+@json_errors
 async def cv_photo_upload(request, pk: int):
     cv = await _get_cv(request, pk)
     data = await sync_to_async(_read_photo_upload, thread_sensitive=False)(request)
@@ -305,6 +328,7 @@ async def cv_photo_upload(request, pk: int):
 
 @login_required
 @require_POST
+@json_errors
 async def cv_photo_delete(request, pk: int):
     cv = await _get_cv(request, pk)
     await CV.objects.filter(pk=cv.pk).aupdate(photo=None, photo_type="", updated_at=timezone.now())
@@ -313,6 +337,7 @@ async def cv_photo_delete(request, pk: int):
 
 @login_required
 @require_POST
+@json_errors
 async def cv_share(request, pk: int):
     """Publish / unpublish the public link and choose its name."""
     cv = await _get_cv(request, pk)

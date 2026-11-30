@@ -149,6 +149,7 @@ SECURE_CSP = {
     "base-uri": [CSP.NONE],
     "object-src": [CSP.NONE],
 }
+CSRF_FAILURE_VIEW = "cvbuilder.errors.csrf_failure"
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
@@ -164,5 +165,9 @@ LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "loggers": {"cvs": {"handlers": ["console"], "level": "INFO"}},
+    "loggers": {
+        "cvs": {"handlers": ["console"], "level": "INFO"},
+        # Unhandled exceptions (500): without this they would only be e-mailed to ADMINS.
+        "django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False},
+    },
 }

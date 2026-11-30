@@ -76,9 +76,15 @@
         refreshPreview();
       })
       .catch((err) => {
-        if (err.status === 409) {
+        if (err.status === 409 || err.status === 404) {
+          // Stop autosaving: the CV changed elsewhere or no longer exists.
           conflict = true;
-          setStatus("Conflicto", "error");
+          setStatus(err.status === 404 ? "CV eliminado" : "Conflicto", "error");
+          if (err.status === 404) {
+            document.getElementById("conflict-text").textContent = err.message;
+            document.getElementById("reload-btn").textContent = "Ir a mis CVs";
+            document.getElementById("reload-btn").dataset.href = "/";
+          }
           document.getElementById("conflict-banner").hidden = false;
           return;
         }
@@ -99,7 +105,7 @@
   async function flush() {
     while (saving) await saving;
     if (dirty) await save();
-    if (conflict) throw new Error("Hay un conflicto de versiones: recarga la página.");
+    if (conflict) throw new Error(document.getElementById("conflict-text").textContent);
   }
 
   window.addEventListener("beforeunload", (event) => {
@@ -111,7 +117,10 @@
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden" && dirty) save({ keepalive: true });
   });
-  document.getElementById("reload-btn").addEventListener("click", () => window.location.reload());
+  document.getElementById("reload-btn").addEventListener("click", (event) => {
+    const href = event.currentTarget.dataset.href;
+    if (href) window.location.href = href; else window.location.reload();
+  });
 
   // ---------------------------------------------------------------- fields
   function autoGrow(textarea) {
@@ -204,7 +213,9 @@
       headers: { "X-CSRFToken": csrfToken(), "Accept": "application/json" },
     });
     const data = (response.headers.get("Content-Type") || "").includes("application/json") ? await response.json() : null;
-    if (!response.ok || !data) throw new Error((data && data.error) || "No se ha podido guardar la foto.");
+    if (!response.ok || !data) {
+      throw new Error((data && (data.detail || data.error)) || "No se ha podido guardar la foto.");
+    }
     return data.url;
   }
 

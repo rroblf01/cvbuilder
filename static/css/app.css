@@ -167,6 +167,15 @@ input:disabled { opacity: .5; }
 }
 .auth-switch { margin-top: 1.25rem; text-align: center; font-size: .9rem; }
 
+/* ---------- error pages ---------- */
+.error-page .container { display: grid; place-items: center; min-height: calc(100vh - 4rem); }
+.error-card {
+  width: 100%; max-width: 480px; text-align: center; background: var(--surface); padding: 2.25rem 2rem;
+  border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow);
+}
+.error-code { margin: 0 0 .25rem; font-size: 3.5rem; font-weight: 800; line-height: 1; color: var(--primary); opacity: .85; }
+.error-actions { display: flex; justify-content: center; gap: .5rem; margin-top: 1.25rem; flex-wrap: wrap; }
+
 /* ---------- list ---------- */
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
 .page-actions { display: flex; gap: .5rem; flex-wrap: wrap; }

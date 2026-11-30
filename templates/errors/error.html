@@ -1,0 +1,28 @@
+{% load static %}<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{ title }} · CV Builder</title>
+  <link rel="icon" href="{% static 'img/favicon.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head>
+<body class="error-page">
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">cv</span> CV Builder</a>
+  </header>
+  <main class="container">
+    <section class="error-card">
+      <p class="error-code" aria-hidden="true">{{ status }}</p>
+      <h1>{{ title }}</h1>
+      <p class="muted">{{ message }}</p>
+      {% if actions %}
+        <div class="error-actions">
+          {% for label, url in actions %}<a class="btn {% if forloop.first %}btn-primary{% endif %}" href="{{ url }}">{{ label }}</a>{% endfor %}
+        </div>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>
