@@ -23,7 +23,7 @@
       </p>
     </header>
 
-    {% for section in data.sections %}{% if not section.hidden %}
+    {% for section in data.sections %}{% if not section.hidden and section|has_content %}
       <section class="cv-section" id="s-{{ section.id }}">
         <h2>{{ section.title }}</h2>
         {% if section.type == "summary" %}

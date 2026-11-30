@@ -18,7 +18,7 @@
                 title="Preparación para ATS e IA">{{ row.score }}</span>
           <span class="cv-card-title">{{ row.cv.title }}</span>
           <span class="muted small">{{ row.name|default:"Sin nombre" }} · {{ row.cv.get_structure_display }} · {{ row.cv.get_language_display }}</span>
-          <span class="muted small">Editado {{ row.cv.updated_at|timesince }}</span>
+          <span class="muted small">Editado hace {{ row.cv.updated_at|timesince }}</span>
         </a>
         <div class="cv-card-actions">
           <a class="btn btn-sm" href="{% url 'cvs:edit' row.cv.pk %}">Editar</a>

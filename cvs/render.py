@@ -1,6 +1,6 @@
 """Helpers to present CV data (dates, plain text export)."""
 
-from .textutils import lines, split_keywords
+from .textutils import lines, section_has_content, split_keywords
 
 MONTHS = {
     "es": ["ene.", "feb.", "mar.", "abr.", "may.", "jun.", "jul.", "ago.", "sept.", "oct.", "nov.", "dic."],
@@ -49,7 +49,7 @@ def plain_text(data: dict, lang: str = "es") -> str:
     contact += [link.get("url", "") for link in p.get("links", [])]
     out.append(" | ".join(c for c in contact if c))
     for section in data.get("sections", []):
-        if section.get("hidden"):
+        if section.get("hidden") or not section_has_content(section):
             continue
         out += ["", section.get("title", "").upper(), "-" * len(section.get("title", ""))]
         if section["type"] == "summary":

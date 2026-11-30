@@ -1,7 +1,7 @@
 from django import template
 
 from cvs import render
-from cvs.textutils import lines, split_keywords
+from cvs.textutils import lines, section_has_content, split_keywords
 
 register = template.Library()
 
@@ -24,3 +24,8 @@ def date_range(item, lang="es"):
 @register.simple_tag
 def item_heading(section_type, item):
     return render.item_heading(section_type, item)
+
+
+@register.filter
+def has_content(section):
+    return section_has_content(section)

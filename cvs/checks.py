@@ -6,11 +6,13 @@ produce a list of recommendations the user may follow or dismiss. They focus
 on what matters when the first reader is an ATS or an AI screening tool.
 """
 
+import re
 from collections import Counter
 from dataclasses import asdict, dataclass
 
 from .structures import STANDARD_TITLES
-from .textutils import EMAIL_RE, EMOJI_RE, cv_plain_text, fold, has_number, lines, split_keywords, words
+from .textutils import (EMAIL_RE, EMOJI_RE, cv_plain_text, fold, has_number, lines, section_has_content,
+                        split_keywords, words)
 
 HIGH, MEDIUM, LOW = "high", "medium", "low"
 PENALTY = {HIGH: 15, MEDIUM: 6, LOW: 2}
@@ -45,15 +47,6 @@ class Finding:
     title: str
     detail: str
     section: str = ""
-
-
-def _section_has_content(section: dict) -> bool:
-    if section.get("text", "").strip():
-        return True
-    for item in section.get("items", []):
-        if any(isinstance(v, str) and v.strip() for k, v in item.items() if k != "id"):
-            return True
-    return False
 
 
 def _filled_items(section: dict) -> list[dict]:
@@ -114,7 +107,7 @@ def run_checks(data: dict, lang: str = "es") -> list[Finding]:
             add("summary:long", LOW, "El perfil es demasiado largo",
                 f"Tiene {n} palabras. Por encima de ~100 se lee en diagonal; deja lo esencial.", sid)
         folded = fold(summary_text)
-        found = [c for c in CLICHES[lang] if c in folded]
+        found = [c for c in CLICHES[lang] if re.search(rf"\b{re.escape(c)}\b", folded)]
         if found:
             add("summary:cliches", LOW, "Sustituye adjetivos genéricos por pruebas",
                 "Palabras como «" + "», «".join(found[:4]) + "» no aportan a un filtro automático. "
@@ -232,6 +225,8 @@ def run_checks(data: dict, lang: str = "es") -> list[Finding]:
             "Datos como «" + "», «".join(sensitive[:3]) + "» no son necesarios y pueden introducir sesgos "
             "en el cribado (humano o automático).")
     for section in sections:
+        if not section_has_content(section):
+            continue
         title = fold(section.get("title", "")).strip(" :")
         if title and title not in STANDARD_TITLES:
             add(f"title:{section['id']}", LOW, f"Título de sección poco estándar: «{section['title']}»",

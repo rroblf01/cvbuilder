@@ -378,7 +378,7 @@ async def review_cv(data: dict, lang: str = "es") -> AIReview:
     for (line, _), answer in zip(bullets, skill_answers):
         for skill in grounded_spans(answer, line):
             key = fold(skill)
-            if 1 < len(skill) <= 40 and key not in known_skills and key not in seen:
+            if 1 < len(skill) <= 40 and len(skill.split()) <= 3 and key not in known_skills and key not in seen:
                 seen.add(key)
                 missing_skills.append(skill)
     if missing_skills:

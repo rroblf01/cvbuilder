@@ -49,10 +49,17 @@ def cv_plain_text(data: dict) -> str:
     personal = data.get("personal", {})
     parts += [personal.get(k, "") for k in ("full_name", "headline", "location")]
     for section in data.get("sections", []):
-        if section.get("hidden"):
+        if section.get("hidden") or not section_has_content(section):
             continue
         parts.append(section.get("title", ""))
         parts.append(section.get("text", ""))
         for item in section.get("items", []):
             parts.append(item_text(item))
     return "\n".join(p for p in parts if p)
+
+
+def section_has_content(section: dict) -> bool:
+    if (section.get("text") or "").strip():
+        return True
+    return any(isinstance(v, str) and v.strip()
+               for item in section.get("items", []) for k, v in item.items() if k != "id")
