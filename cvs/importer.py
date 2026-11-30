@@ -30,6 +30,7 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 
 from . import ai
+from .photos import extract_photo
 from .structures import DEFAULT_DESIGN, SECTION_TYPES, empty_item, new_section
 from .textutils import EMAIL_RE, fold, split_keywords, words
 
@@ -50,6 +51,7 @@ class ImportError_(Exception):
 class PdfContent:
     lines: list[str]
     links: list[str] = field(default_factory=list)
+    photo: tuple[bytes, str] | None = None
 
 
 GAP_RE = re.compile(r" {3,}")
@@ -149,12 +151,13 @@ def extract_pdf(data: bytes) -> PdfContent:
                     uri = None
                 if isinstance(uri, str) and uri not in links:
                     links.append(uri)
+        photo = extract_photo(reader)
     except ImportError_:
         raise
     except (PdfReadError, ValueError, KeyError, TypeError, OSError) as exc:
         logger.info("Unreadable PDF: %s", exc)
         raise ImportError_("No se ha podido leer el PDF. ¿Está dañado?") from exc
-    return PdfContent(lines=lines, links=links)
+    return PdfContent(lines=lines, links=links, photo=photo)
 
 
 async def aextract_pdf(data: bytes) -> PdfContent:
@@ -533,6 +536,7 @@ class ImportReport:
     sections: dict[str, int] = field(default_factory=dict)
     ai_used: bool = False
     warnings: list[str] = field(default_factory=list)
+    photo: tuple[bytes, str] | None = None
 
 
 async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict, ImportReport]:
@@ -794,4 +798,6 @@ async def import_pdf(data: bytes, lang: str = "es") -> tuple[dict, ImportReport]
         raise ImportError_("El PDF casi no tiene texto seleccionable. Si es un escaneo o una imagen, no se puede "
                            "importar (y tampoco lo leería bien un ATS).")
     parsed = parse_lines(content)
-    return await build_cv_data(parsed, lang, use_ai=settings.AI_ENABLED)
+    data, report = await build_cv_data(parsed, lang, use_ai=settings.AI_ENABLED)
+    report.photo = content.photo
+    return data, report

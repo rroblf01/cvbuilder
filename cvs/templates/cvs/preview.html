@@ -12,7 +12,8 @@
     <button type="button" id="print-btn">Imprimir / PDF</button>
   </div>
   <article class="cv {% design_classes data %}">
-    <header class="cv-header">
+    <header class="cv-header{% if photo_url %} has-photo{% endif %}">
+      {% if photo_url %}<img class="cv-photo" src="{{ photo_url }}" alt="Foto de {{ data.personal.full_name }}" width="120" height="120">{% endif %}
       <div class="cv-identity">
         <h1>{{ data.personal.full_name|default:"Tu nombre" }}</h1>
         {% if data.personal.headline %}<p class="headline">{{ data.personal.headline }}</p>{% endif %}

@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from . import ai, checks, importer, keywords, verbs
+from . import ai, checks, importer, keywords, photos, verbs
 from .models import CV
 from .schema import normalize
 from .structures import STRUCTURES, initial_data
@@ -226,8 +226,14 @@ class ViewTests(TestCase):
         self.assertIn("Django", body["present"])
 
 
-def make_pdf(lines: list[str]) -> bytes:
-    """Minimal one-page PDF with the given lines (Helvetica, WinAnsi), for import tests."""
+def gradient_pixels(width: int, height: int) -> bytes:
+    """RGB pixels with many intermediate tones (looks like a photo to the extractor)."""
+    return bytes((x * 2 + y) % 256 if c == 0 else (y * 2) % 200 + 30 if c == 1 else 120
+                 for y in range(height) for x in range(width) for c in range(3))
+
+
+def make_pdf(lines: list[str], image: tuple[int, int, bytes] | None = None) -> bytes:
+    """Minimal one-page PDF with the given lines (Helvetica, WinAnsi) and optional RGB image, for import tests."""
     def esc(text: str) -> str:
         return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
     ops = ["BT", "/F1 10 Tf", "12 TL", "50 800 Td"]
@@ -235,14 +241,23 @@ def make_pdf(lines: list[str]) -> bytes:
         ops.append(f"({esc(line)}) Tj T*")
     ops.append("ET")
     stream = "\n".join(ops).encode("cp1252")
+    xobject = b" /XObject << /Im1 6 0 R >>" if image else b""
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> "
-        b"/Contents 4 0 R >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >>" + xobject
+        + b" >> /Contents 4 0 R >>",
         b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
     ]
+    if image:
+        import zlib
+
+        width, height, pixels = image
+        data = zlib.compress(pixels)
+        objects.append(f"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB "
+                       f"/BitsPerComponent 8 /Filter /FlateDecode /Length {len(data)} >>\nstream\n".encode()
+                       + data + b"\nendstream")
     out = bytearray(b"%PDF-1.4\n")
     offsets = []
     for number, body in enumerate(objects, start=1):
@@ -397,3 +412,78 @@ class DesignTests(TestCase):
         response = await self.async_client.post(reverse("cvs:save", args=[self.cv.pk]), json.dumps(payload),
                                                 content_type="application/json")
         self.assertEqual(response.status_code, 400)
+
+
+class PhotoTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ana", password="clave-segura-123")
+        self.other = User.objects.create_user("luis", password="clave-segura-123")
+        self.cv = CV.build(self.user, "Mi CV", "chronological")
+        self.cv.save()
+        self.png = photos.encode_png(120, 120, 3, gradient_pixels(120, 120))
+
+    def test_png_encoder_and_sniffing(self):
+        self.assertEqual(photos.sniff(self.png), "image/png")
+        self.assertEqual(photos.sniff(b"\xff\xd8\xff\xe0rest"), "image/jpeg")
+        self.assertIsNone(photos.sniff(b"<svg></svg>"))
+
+    def test_downscale(self):
+        width, height, pixels = photos.downscale(1300, 1000, 3, bytes(1300 * 1000 * 3))
+        self.assertEqual((width, height), (434, 334))
+        self.assertEqual(len(pixels), width * height * 3)
+
+    @override_settings(AI_ENABLED=False)
+    async def test_import_extracts_photo(self):
+        pdf = make_pdf(SAMPLE_CV_LINES, image=(120, 120, gradient_pixels(120, 120)))
+        _, report = await importer.import_pdf(pdf)
+        self.assertEqual(report.photo[1], "image/png")
+        self.assertEqual(photos.sniff(report.photo[0]), "image/png")
+
+    @override_settings(AI_ENABLED=False)
+    async def test_flat_images_are_not_photos(self):
+        flat = bytes([0, 0, 0] * 60 * 120 + [255, 255, 255] * 60 * 120)  # QR-like black and white
+        _, report = await importer.import_pdf(make_pdf(SAMPLE_CV_LINES, image=(120, 120, flat)))
+        self.assertIsNone(report.photo)
+
+    async def test_upload_serve_and_delete(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        await self.async_client.aforce_login(self.user)
+        upload = SimpleUploadedFile("foto.png", self.png, content_type="image/png")
+        response = await self.async_client.post(reverse("cvs:photo_upload", args=[self.cv.pk]), {"photo": upload})
+        self.assertEqual(response.status_code, 200)
+        response = await self.async_client.get(reverse("cvs:photo", args=[self.cv.pk]))
+        self.assertEqual((response.status_code, response["Content-Type"]), (200, "image/png"))
+        self.assertEqual(response.content, self.png)
+        preview = await self.async_client.get(reverse("cvs:preview", args=[self.cv.pk]))
+        self.assertContains(preview, 'class="cv-photo"')
+
+        # Hidden with the checkbox
+        self.cv.data["personal"]["show_photo"] = False
+        await CV.objects.filter(pk=self.cv.pk).aupdate(data=self.cv.data)
+        preview = await self.async_client.get(reverse("cvs:preview", args=[self.cv.pk]))
+        self.assertNotContains(preview, 'class="cv-photo"')
+
+        await self.async_client.aforce_login(self.other)
+        response = await self.async_client.get(reverse("cvs:photo", args=[self.cv.pk]))
+        self.assertEqual(response.status_code, 404)
+
+        await self.async_client.aforce_login(self.user)
+        await self.async_client.post(reverse("cvs:photo_delete", args=[self.cv.pk]))
+        response = await self.async_client.get(reverse("cvs:photo", args=[self.cv.pk]))
+        self.assertEqual(response.status_code, 404)
+
+    async def test_rejects_non_images(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        await self.async_client.aforce_login(self.user)
+        upload = SimpleUploadedFile("x.svg", b"<svg onload=alert(1)>", content_type="image/svg+xml")
+        response = await self.async_client.post(reverse("cvs:photo_upload", args=[self.cv.pk]), {"photo": upload})
+        self.assertEqual(response.status_code, 400)
+
+    async def test_duplicate_copies_photo(self):
+        await CV.objects.filter(pk=self.cv.pk).aupdate(photo=self.png, photo_type="image/png")
+        await self.async_client.aforce_login(self.user)
+        await self.async_client.post(reverse("cvs:duplicate", args=[self.cv.pk]))
+        clone = await CV.objects.defer(None).exclude(pk=self.cv.pk).aget(owner=self.user)
+        self.assertEqual(bytes(clone.photo), self.png)

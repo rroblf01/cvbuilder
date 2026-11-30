@@ -256,6 +256,9 @@ GUIDE = [
      "Textos genéricos generados por IA son fáciles de detectar y se parecen a los de cientos de candidatos."),
     ("guide:filename", "Nombre de archivo profesional",
      "Por ejemplo «Nombre-Apellido-CV-Puesto.pdf»."),
+    ("guide:photo", "Foto: depende del país y del sector",
+     "En España es habitual; en EE. UU., Reino Unido o Canadá se desaconseja para evitar sesgos y muchas empresas "
+     "descartan CVs con foto. Si la pones, que sea profesional, de frente y con fondo neutro."),
     ("guide:recent", "Prioriza los últimos 10-15 años",
      "La experiencia antigua o irrelevante resta espacio a lo que el filtro busca."),
 ]

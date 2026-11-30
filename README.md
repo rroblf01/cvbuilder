@@ -5,7 +5,10 @@ ATS / AI screening tools that read them first.
 
 - **Accounts**: sign up, log in, and keep a private list of CVs.
 - **CV list**: create, edit, duplicate (to tailor a CV to each job offer) and delete.
-- **PDF import**: upload an existing CV in PDF and get an editable draft.
+- **PDF import**: upload an existing CV in PDF and get an editable draft,
+  including the photo.
+- **Optional photo**: upload it (resized in the browser) or import it from the
+  PDF. It is stored in the database and only served to its owner.
 - **Simple editor** generated from a section catalogue: personal data, summary,
   experience, education, skills, languages, projects, certifications and a free
   section. Sections can be renamed, reordered, hidden or removed.
@@ -136,6 +139,12 @@ model is unavailable, the app keeps working without AI.
    header line is the job title and which the company, the degree, the name and
    the headline. Role keywords take precedence and any model failure falls back
    to heuristics.
+
+The photo is taken from the images of the first page: roughly square, large
+enough, without transparency and with many intermediate tones (which rules out
+logos and QR codes). JPEG images are used as they are and raw pixels are
+encoded as PNG by a small pure-Python encoder (`cvs/photos.py`), so no imaging
+library is needed.
 
 Only PDFs with selectable text can be imported (scanned CVs are rejected, and
 an ATS could not read them either). The result is a draft for the user to

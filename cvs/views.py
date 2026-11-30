@@ -7,15 +7,16 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import F
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import aget_object_or_404, redirect
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 from pydantic import ValidationError
 
 from cvbuilder.asyncutils import arender
 
-from . import ai, checks, importer, keywords
+from . import ai, checks, importer, keywords, photos
 from .models import CV
 from .render import plain_text
 from .schema import normalize
@@ -23,6 +24,11 @@ from .structures import STRUCTURES, editor_catalog
 from .textutils import cv_plain_text, fold
 
 MAX_CVS_PER_USER = 50
+
+
+def _photo_url(cv: CV) -> str:
+    # The version busts browser caches after a change.
+    return f"{reverse('cvs:photo', args=[cv.pk])}?v={cv.updated_at.timestamp():.0f}" if cv.has_photo else ""
 
 
 async def _get_cv(request, pk: int) -> CV:
@@ -78,8 +84,9 @@ async def cv_duplicate(request, pk: int):
     if await CV.objects.filter(owner=user).acount() >= MAX_CVS_PER_USER:
         messages.error(request, f"Has alcanzado el máximo de {MAX_CVS_PER_USER} CVs.")
         return redirect("cvs:list")
+    source_photo = await CV.objects.defer(None).only("photo", "photo_type").aget(pk=cv.pk)
     clone = CV(owner=user, title=f"{cv.title} (copia)"[:120], structure=cv.structure, language=cv.language,
-               data=copy.deepcopy(cv.data))
+               data=copy.deepcopy(cv.data), photo=source_photo.photo, photo_type=source_photo.photo_type)
     await clone.asave()
     messages.success(request, "CV duplicado. Adáptalo a la nueva oferta.")
     return redirect("cvs:edit", pk=clone.pk)
@@ -103,7 +110,8 @@ async def cv_edit(request, pk: int):
         "cv": cv,
         "catalog": editor_catalog(),
         "initial": {"id": cv.pk, "title": cv.title, "language": cv.language, "version": cv.version,
-                    "data": cv.data, "review": checks.review(cv.data, cv.language)},
+                    "data": cv.data, "review": checks.review(cv.data, cv.language),
+                    "photo_url": _photo_url(cv)},
         "ai_enabled": settings.AI_ENABLED,
     })
 
@@ -138,7 +146,9 @@ async def cv_save(request, pk: int):
 @require_GET
 async def cv_preview(request, pk: int):
     cv = await _get_cv(request, pk)
-    return await arender(request, "cvs/preview.html", {"cv": cv, "data": cv.data, "lang": cv.language})
+    show = cv.has_photo and cv.data.get("personal", {}).get("show_photo", True)
+    return await arender(request, "cvs/preview.html", {"cv": cv, "data": cv.data, "lang": cv.language,
+                                                      "photo_url": _photo_url(cv) if show else ""})
 
 
 @login_required
@@ -221,15 +231,63 @@ async def cv_import(request):
     stem = filename.rsplit(".", 1)[0].strip() or "CV"
     cv = CV(owner=user, title=f"Importado: {stem}"[:120], structure="chronological", language=language,
             data=cv_data)
+    if report.photo:
+        cv.photo, cv.photo_type = report.photo
     await cv.asave()
 
     labels = {"experience": ("experiencia", "experiencias"), "education": ("formación", "formaciones"),
               "certifications": ("certificación", "certificaciones"), "projects": ("proyecto", "proyectos"),
               "languages": ("idioma", "idiomas"), "custom": ("otro", "otros")}
     found = [f"{n} {labels[k][n != 1]}" for k, n in report.sections.items() if k in labels and n]
+    if report.photo:
+        found.append("foto")
     summary = ", ".join(found) if found else "pocos datos"
     messages.success(request, f"CV importado ({summary}{', con ayuda de la IA' if report.ai_used else ''}). "
                               "Revisa cada sección: la importación automática puede equivocarse.")
     for warning in report.warnings:
         messages.warning(request, warning)
     return redirect("cvs:edit", pk=cv.pk)
+
+
+@login_required
+@require_GET
+async def cv_photo(request, pk: int):
+    """Serve the photo only to the owner of the CV."""
+    user = await request.auser()
+    cv = await aget_object_or_404(CV.objects.defer(None).only("photo", "photo_type"), pk=pk, owner=user)
+    if not cv.photo or cv.photo_type not in ("image/jpeg", "image/png", "image/webp"):
+        raise Http404
+    response = HttpResponse(bytes(cv.photo), content_type=cv.photo_type)
+    response["Cache-Control"] = "private, max-age=86400"
+    response["Content-Security-Policy"] = "default-src 'none'"
+    return response
+
+
+def _read_photo_upload(request) -> bytes | None:
+    """Blocking: parse the multipart body and read the file."""
+    upload = request.FILES.get("photo")
+    if upload is None or upload.size > photos.MAX_PHOTO_BYTES:
+        return None
+    return upload.read()
+
+
+@login_required
+@require_POST
+async def cv_photo_upload(request, pk: int):
+    cv = await _get_cv(request, pk)
+    data = await sync_to_async(_read_photo_upload, thread_sensitive=False)(request)
+    content_type = photos.sniff(data or b"")
+    if not data or content_type is None:
+        return JsonResponse({"error": "Sube una imagen JPG, PNG o WebP de menos de 2 MB."}, status=400)
+    now = timezone.now()
+    await CV.objects.filter(pk=cv.pk).aupdate(photo=data, photo_type=content_type, updated_at=now)
+    cv.photo_type, cv.updated_at = content_type, now
+    return JsonResponse({"url": _photo_url(cv)})
+
+
+@login_required
+@require_POST
+async def cv_photo_delete(request, pk: int):
+    cv = await _get_cv(request, pk)
+    await CV.objects.filter(pk=cv.pk).aupdate(photo=None, photo_type="", updated_at=timezone.now())
+    return JsonResponse({"url": ""})

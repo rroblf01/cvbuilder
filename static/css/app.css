@@ -258,6 +258,15 @@ input[type=file] { font: inherit; padding: .4rem 0; }
 .counter { display: block; margin-top: .3rem; }
 .counter[data-state=warn] { color: var(--warn); }
 .counter[data-state=ok] { color: var(--ok); }
+.photo-box { display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem; }
+.photo-thumb {
+  width: 84px; height: 84px; flex-shrink: 0; border-radius: 50%; object-fit: cover; border: 1px solid var(--border);
+}
+.photo-thumb.empty {
+  display: grid; place-items: center; background: var(--surface-2); color: var(--muted); font-size: .75rem;
+}
+.photo-actions { display: grid; gap: .3rem; justify-items: start; }
+.photo-buttons { display: flex; gap: .35rem; flex-wrap: wrap; }
 .links { margin-top: .9rem; display: grid; gap: .5rem; justify-items: start; }
 .link-row { display: grid; grid-template-columns: 1fr 2fr auto; gap: .5rem; align-items: end; width: 100%; }
 

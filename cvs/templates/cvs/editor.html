@@ -93,6 +93,8 @@
 <div id="urls" hidden
      data-save="{% url 'cvs:save' cv.pk %}"
      data-ai-review="{% url 'cvs:ai_review' cv.pk %}"
-     data-ai-offer="{% url 'cvs:ai_offer' cv.pk %}"></div>
+     data-ai-offer="{% url 'cvs:ai_offer' cv.pk %}"
+     data-photo-upload="{% url 'cvs:photo_upload' cv.pk %}"
+     data-photo-delete="{% url 'cvs:photo_delete' cv.pk %}"></div>
 {% endblock %}
 {% block scripts %}<script src="{% static 'js/editor.js' %}"></script>{% endblock %}

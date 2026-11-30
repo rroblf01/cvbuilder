@@ -50,6 +50,7 @@ class Personal(Base):
     email: ShortText = ""
     phone: ShortText = ""
     location: ShortText = ""
+    show_photo: bool = True
     links: list[Link] = Field(default_factory=list, max_length=8)
 
 

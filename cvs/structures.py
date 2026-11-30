@@ -175,7 +175,8 @@ def new_section(section_type: str, title: str | None = None) -> dict:
 def initial_data(structure: str) -> dict:
     spec = STRUCTURES.get(structure) or STRUCTURES["chronological"]
     return {
-        "personal": {"full_name": "", "headline": "", "email": "", "phone": "", "location": "", "links": []},
+        "personal": {"full_name": "", "headline": "", "email": "", "phone": "", "location": "", "show_photo": True,
+                     "links": []},
         "sections": [new_section(section_type, title) for section_type, title in spec["sections"]],
         "target": {"offer": ""},
         "dismissed": [],

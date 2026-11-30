@@ -28,6 +28,7 @@
   const editorEl = document.getElementById("editor");
   const statusEl = document.getElementById("save-status");
   let lastReview = initial.review;
+  let photoUrl = initial.photo_url || "";
 
   const uid = () => Math.random().toString(16).slice(2, 14);
 
@@ -179,6 +180,81 @@
     { key: "location", label: "Ubicación", placeholder: "Ej. Valencia, España · Abierta a remoto" },
   ];
 
+  /** Resize in the browser (no imaging library on the server) and return a JPEG blob. */
+  async function resizeImage(file, maxSide = 600) {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    return new Promise((resolve, reject) => canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error("No se ha podido procesar la imagen."))), "image/jpeg", 0.88));
+  }
+
+  async function sendPhoto(url, blob) {
+    const body = new FormData();
+    if (blob) body.append("photo", blob, "foto.jpg");
+    const response = await fetch(url, {
+      method: "POST", body, credentials: "same-origin",
+      headers: { "X-CSRFToken": csrfToken(), "Accept": "application/json" },
+    });
+    const data = (response.headers.get("Content-Type") || "").includes("application/json") ? await response.json() : null;
+    if (!response.ok || !data) throw new Error((data && data.error) || "No se ha podido guardar la foto.");
+    return data.url;
+  }
+
+  function photoBox(p) {
+    const box = h("div", { class: "photo-box" });
+    const message = h("small", { class: "muted" });
+    const render = () => {
+      const fileInput = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true });
+      fileInput.addEventListener("change", async () => {
+        const file = fileInput.files[0];
+        if (!file) return;
+        message.textContent = "Subiendo…";
+        try {
+          photoUrl = await sendPhoto(urls.photoUpload, await resizeImage(file));
+          message.textContent = "";
+          render();
+          refreshPreview();
+        } catch (err) {
+          message.textContent = err.message;
+        }
+      });
+      const show = h("input", { type: "checkbox", checked: p.show_photo !== false });
+      show.addEventListener("change", () => { p.show_photo = show.checked; changed(); });
+      box.replaceChildren(
+        photoUrl ? h("img", { class: "photo-thumb", src: photoUrl, alt: "Tu foto" })
+          : h("div", { class: "photo-thumb empty", "aria-hidden": "true" }, "Sin foto"),
+        h("div", { class: "photo-actions" },
+          h("strong", {}, "Foto"),
+          h("div", { class: "photo-buttons" },
+            h("button", { type: "button", class: "btn btn-sm", onclick: () => fileInput.click() },
+              photoUrl ? "Cambiar foto" : "Subir foto"),
+            photoUrl ? h("button", { type: "button", class: "btn btn-sm btn-danger-ghost", onclick: async () => {
+              if (!window.confirm("¿Quitar la foto de este CV?")) return;
+              try {
+                photoUrl = await sendPhoto(urls.photoDelete, null);
+                render();
+                refreshPreview();
+              } catch (err) {
+                message.textContent = err.message;
+              }
+            } }, "Quitar") : null),
+          photoUrl ? h("label", { class: "toggle small" }, show, " Mostrar en el CV") : null,
+          h("small", { class: "muted" }, "Opcional. Habitual en España; desaconsejada en EE. UU. y Reino Unido."),
+          message),
+        fileInput);
+    };
+    render();
+    return box;
+  }
+
   function personalCard() {
     const p = state.data.personal;
     const linksBox = h("div", { class: "links" });
@@ -197,7 +273,8 @@
     renderLinks();
     return h("section", { class: "card", id: "sec-personal", dataset: { section: "personal" } },
       h("div", { class: "card-head" }, h("h2", {}, "Datos personales")),
-      h("p", { class: "help" }, "Solo lo necesario para contactarte. No incluyas foto, edad, DNI ni estado civil."),
+      h("p", { class: "help" }, "Solo lo necesario para contactarte. No incluyas edad, DNI ni estado civil."),
+      photoBox(p),
       h("div", { class: "grid-2" }, PERSONAL_FIELDS.map((def) => field(p, def))),
       linksBox);
   }
