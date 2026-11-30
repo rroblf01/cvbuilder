@@ -100,6 +100,7 @@ class Section(Base):
 
 class Target(Base):
     offer: Annotated[str, StringConstraints(max_length=15000)] = ""
+    letter: Annotated[str, StringConstraints(max_length=8000)] = ""
 
 
 class Design(Base):

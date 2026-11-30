@@ -6,7 +6,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from pydantic import ValidationError
 
-from . import ai, checks, fixes, importer, keywords, photos, verbs
+from . import ai, checks, fixes, importer, keywords, offers, photos, verbs
 from .models import CV
 from .schema import normalize
 from .structures import STRUCTURES, initial_data
@@ -1026,3 +1026,68 @@ class DatedSectionsTests(TestCase):
         response = await self.async_client.get(reverse("cvs:preview", args=[cv.pk]))
         self.assertContains(response, "4 años y 10 meses")
         self.assertContains(response, '<span class="tag">C++</span>')
+
+
+@override_settings(AI_ENABLED=False)
+class OfferToolsTests(TestCase):
+    OFFER = ("En Acme Fintech buscamos un/a Senior Backend Developer para nuestro equipo de pagos. "
+             "Requisitos: Python, Django, PostgreSQL y AWS. Valorable Kubernetes.")
+
+    def setUp(self):
+        self.user = User.objects.create_user("ana", email="ana@example.com", password="clave-segura-123")
+        data = initial_data("chronological")
+        data["personal"].update(full_name="Ana Pérez", headline="Backend Developer", email="ana@example.com")
+        sections = {s["type"]: s for s in data["sections"]}
+        sections["experience"]["items"][0].update(
+            role="Backend Developer", organization="Startup SL", start="2019-01", current=True,
+            bullets="Mantuve la web corporativa\nReduje la latencia de la API de PostgreSQL un 40%")
+        sections["skills"]["items"][0]["keywords"] = "Docker, Python, Django, PostgreSQL"
+        data["target"]["offer"] = self.OFFER
+        self.data = data
+        self.cv = CV.objects.create(owner=self.user, title="CV", data=data)
+
+    def test_non_skills_are_not_requirements(self):
+        offer = "En Glovo buscamos un/a Senior Python Engineer en Barcelona. Requisitos: Python, Kafka. Inglés B2."
+        for word in ("Glovo", "Barcelona", "B2", "Senior Python Engineer", "Developer"):
+            self.assertFalse(offers.is_requirement(word, offer, "Glovo", "Senior Python Engineer"), word)
+        for word in ("Python", "Kafka"):
+            self.assertTrue(offers.is_requirement(word, offer, "Glovo", "Senior Python Engineer"), word)
+
+    def test_offer_analysis_rules(self):
+        self.assertEqual(offers.title_from_rules(self.OFFER), "Senior Backend Developer")
+        self.assertEqual(offers.company_from_rules(self.OFFER), "Acme Fintech")
+        self.assertEqual(offers.title_from_rules("Telefónica selecciona Técnico/a de Soporte IT para Madrid."),
+                         "Técnico/a de Soporte IT")
+
+    async def test_cover_letter(self):
+        await self.async_client.aforce_login(self.user)
+        body = (await self.async_client.post(reverse("cvs:ai_letter", args=[self.cv.pk]))).json()
+        letter = body["letter"]
+        self.assertTrue(letter.startswith("Estimado equipo de selección de Acme Fintech:"))
+        self.assertIn("puesto de Senior Backend Developer en Acme Fintech", letter)
+        self.assertIn("Python, Django y PostgreSQL", letter)
+        self.assertIn("en Startup SL: reduje la latencia", letter)
+        self.assertIn("[Explica en 2-3 frases", letter)
+        self.assertIn("Ana Pérez\nana@example.com", letter)
+        self.assertTrue(any("AWS" in n for n in body["notes"]))
+
+    async def test_tailoring_proposal(self):
+        await self.async_client.aforce_login(self.user)
+        body = (await self.async_client.post(reverse("cvs:ai_tailor", args=[self.cv.pk]))).json()
+        changes = {(c["where"], c["op"]): c for c in body["changes"]}
+        headline = changes[("Datos personales · Titular", "modify")]
+        self.assertEqual(headline["after"], "Senior Backend Developer | Python, Django, PostgreSQL")
+        order = next(c for c in body["changes"] if c["where"].endswith("· orden"))
+        self.assertEqual(order["after"], "Python, Django, PostgreSQL, Docker")
+        added = [c["after"] for c in body["changes"] if c["target"]["kind"] == "skill"]
+        self.assertIn("AWS", added)
+        self.assertNotIn("Python", added)
+        bullets = next(c for c in body["changes"] if "orden de logros" in c["where"])
+        self.assertTrue(bullets["after"].startswith("Reduje la latencia"))
+
+    async def test_requires_an_offer(self):
+        self.data["target"]["offer"] = ""
+        await CV.objects.filter(pk=self.cv.pk).aupdate(data=self.data)
+        await self.async_client.aforce_login(self.user)
+        response = await self.async_client.post(reverse("cvs:ai_letter", args=[self.cv.pk]))
+        self.assertEqual(response.status_code, 400)

@@ -28,7 +28,8 @@ looking required requirements nice plus years experience team role job company w
 def _candidates_from_offer(offer: str) -> list[str]:
     """Technologies, acronyms and capitalised terms written in the offer."""
     found: list[str] = []
-    for sentence in re.split(r"[.\n!?;:]", offer):
+    # ":" does not end a sentence: "Requisitos: Python, ..." keeps "Python" as a mid-sentence term.
+    for sentence in re.split(r"[.\n!?;]", offer):
         tokens = words(sentence)
         for idx, tok in enumerate(tokens):
             clean = tok.strip(".")

@@ -132,10 +132,18 @@ def _join_list(items: list[str], lang: str) -> str:
     return ", ".join(items[:-1]) + (" y " if lang == "es" else " and ") + items[-1]
 
 
+def best_achievement_with_org(data: dict) -> tuple[str, str]:
+    """The most convincing achievement line (with a figure) and the organization where it happened."""
+    candidates = [(b, i.get("organization", "")) for _, i in _experience_items(data)
+                  for b in lines(i.get("bullets", "")) if 4 <= len(words(b)) <= 30 and has_number(b)]
+    if not candidates:
+        return "", ""
+    bullet, org = max(candidates, key=lambda c: bool(ai.STRONG_RESULT_RE.search(c[0])))
+    return bullet.rstrip("."), org
+
+
 def _best_achievement(data: dict) -> str:
-    bullets = [b for b in _all_bullets(data) if 4 <= len(words(b)) <= 30]
-    scored = sorted(bullets, key=lambda b: (bool(ai.STRONG_RESULT_RE.search(b)), has_number(b)), reverse=True)
-    return scored[0].rstrip(".") if scored and has_number(scored[0]) else ""
+    return best_achievement_with_org(data)[0]
 
 
 def _summary_target(data: dict, section_id: str = "") -> tuple[dict, str]:
@@ -602,3 +610,72 @@ async def propose(finding: dict, data: dict, lang: str) -> Proposal:
     if fid.startswith("title:"):
         return _fix_title(data, suffix)
     return Proposal(note="Este punto necesita información que solo tú conoces.")
+
+
+# --- Tailoring a CV to a job offer --------------------------------------------------------------
+
+
+def _reorder(items: list[str], first: list[str]) -> list[str]:
+    """Stable reorder: items that mention any of ``first`` go first."""
+    keys = [fold(k) for k in first]
+    hits = [i for i in items if any(k in fold(i) for k in keys)]
+    return hits + [i for i in items if i not in hits]
+
+
+def propose_tailoring(data: dict, info, lang: str) -> Proposal:
+    """Changes that adapt the CV to an analysed job offer (``offers.OfferInfo``). Nothing is invented:
+    missing requirements are offered one by one so the user only adds what is true."""
+    es = lang != "en"
+    proposal = Proposal(ai_used=info.ai_used, note=(
+        "Revisa cada cambio y aplica solo los que sean ciertos. Al aplicar varios de golpe se guarda antes la "
+        "versión actual (puedes recuperarla en «Versión anterior»). Si quieres conservar este CV tal cual, "
+        "duplícalo antes desde «Mis CVs»."))
+    personal = data.get("personal", {})
+    skills = _skills(data)
+    offer_terms = info.keywords
+
+    if info.job_title:
+        top = [s for s in skills if any(fold(k) == fold(s) for k in info.present)][:3]
+        headline = f"{info.job_title} | {', '.join(top)}" if top else info.job_title
+        if fold(headline) != fold(personal.get("headline", "")):
+            proposal.changes.append(Change("modify" if personal.get("headline") else "add",
+                                           "Datos personales · Titular", {"kind": "personal", "field": "headline"},
+                                           before=personal.get("headline", ""), after=headline))
+        target, where = _summary_target(data)
+        summary = fold(" ".join(s.get("text", "") for s in _sections(data, "summary")))
+        if fold(info.job_title) not in summary:
+            at = f" en {info.company}" if es and info.company else (f" at {info.company}" if info.company else "")
+            sentence = (f"Objetivo: incorporarme como {info.job_title}{at}." if es
+                        else f"Goal: joining{at} as {info.job_title}.")
+            proposal.changes.append(Change("add", where, target, after=sentence))
+
+    for section in _sections(data, "skills"):
+        for item in section.get("items", []):
+            current = split_keywords(item.get("keywords", ""))
+            ordered = _reorder(current, info.present)
+            if ordered != current:
+                proposal.changes.append(Change(
+                    "modify", f"{section['title']} · orden", {"kind": "item", "section": section["id"],
+                                                              "item": item["id"],
+                                                              "fields": {"keywords": ", ".join(ordered)}},
+                    before=", ".join(current), after=", ".join(ordered), editable=False))
+
+    for keyword in info.missing[:10]:
+        proposal.changes.append(Change("add", "Habilidades (solo si la tienes)", {"kind": "skill"}, after=keyword,
+                                       editable=False))
+
+    reordered = 0
+    for section, item in _experience_items(data):
+        rows = lines(item.get("bullets", ""))
+        ordered = _reorder(rows, offer_terms)
+        if ordered != rows and reordered < 3:
+            reordered += 1
+            proposal.changes.append(Change(
+                "modify", f"{section['title']} · {_item_label(section, item)} · orden de logros",
+                {"kind": "item", "section": section["id"], "item": item["id"],
+                 "fields": {"bullets": "\n".join(ordered)}},
+                before="\n".join(rows), after="\n".join(ordered), editable=False))
+
+    if not proposal.changes:
+        proposal.note = "Tu CV ya está alineado con esta oferta: no hay cambios que proponer."
+    return proposal

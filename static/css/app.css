@@ -441,6 +441,15 @@ input[type=file] { font: inherit; padding: .4rem 0; }
 }
 .swatch.selected { box-shadow: 0 0 0 2px var(--text); }
 
+/* offer tools */
+.offer-tools { display: flex; flex-wrap: wrap; gap: .4rem; }
+.letter-box { display: grid; gap: .5rem; padding: .85rem; border: 1px solid var(--border); border-radius: 8px; }
+.letter-box h3 { margin: 0; font-size: .95rem; }
+.letter-box p { margin: 0; }
+.letter-notes { margin: 0; padding-left: 1.1rem; font-size: .85rem; color: var(--warn); }
+.letter-notes:empty { display: none; }
+#letter-text { font-size: .88rem; line-height: 1.5; }
+
 /* public link */
 .share-box { display: grid; gap: .5rem; padding: .85rem; border: 1px solid var(--border); border-radius: 8px; }
 .share-box h3 { margin: 0; font-size: .95rem; }

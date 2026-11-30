@@ -602,7 +602,7 @@
     const ok = applyChange(change, after);
     change.status = ok ? "applied" : "stale";
     if (ok && !(change.target.kind === "skill" && change.op === "add")) rerender();  // addSkill already re-renders
-    renderReview(lastReview);
+    refreshProposals();
   }
 
   function changeCard(change) {
@@ -628,7 +628,7 @@
           applyAndRefresh(change, editable ? afterBox.value.trim() : change.after) }, "Aplicar"),
         h("button", { type: "button", class: "btn btn-sm btn-ghost", onclick: () => {
           change.status = "discarded";
-          renderReview(lastReview);
+          refreshProposals();
         } }, "Descartar"),
       ]));
   }
@@ -644,7 +644,7 @@
           : "Sin cambios que proponer"),
         h("button", { type: "button", class: "link-btn", onclick: () => {
           proposals.delete(findingId);
-          renderReview(lastReview);
+          refreshProposals();
         } }, "Cerrar")),
       proposal.note ? h("p", { class: "proposal-note" }, proposal.note) : null,
       proposal.changes.map(changeCard),
@@ -665,8 +665,19 @@
           change.status = ok ? "applied" : "stale";
         }
         rerender();
-        renderReview(lastReview);
+        refreshProposals();
       } }, `Aplicar los ${pending.length} pendientes`) : null);
+  }
+
+  /** Proposals live in the recommendations list and in the job offer panel ("tailor"). */
+  function refreshProposals() {
+    renderReview(lastReview);
+    renderTailor();
+  }
+
+  function renderTailor() {
+    const box = document.getElementById("tailor-result");
+    if (box) box.replaceChildren(...[proposalBox("tailor")].filter(Boolean));
   }
 
   async function requestFix(finding, button) {
@@ -681,7 +692,7 @@
     } finally {
       setBusy(button, false);
     }
-    renderReview(lastReview);
+    refreshProposals();
   }
 
   function findingItem(f, isGuide) {
@@ -721,7 +732,7 @@
     // Proposals whose recommendation is already solved but still have pending changes stay visible.
     const current = new Set(review.findings.map((f) => f.id));
     for (const [id, proposal] of proposals) {
-      if (current.has(id)) continue;
+      if (current.has(id) || id === "tailor") continue;
       if (!proposal.changes.some((c) => !c.status)) {
         proposals.delete(id);
         continue;
@@ -917,6 +928,71 @@
     } finally {
       setBusy(button, false);
     }
+  });
+
+  // ---------------------------------------------------------------- tailor CV & cover letter
+  document.getElementById("tailor-btn").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    setBusy(button, true, "Analizando la oferta…");
+    try {
+      await flush();
+      const res = await postJSON(urls.aiTailor, {});
+      proposals.set("tailor", { title: "Adaptar a la oferta", note: res.note, ai_used: res.ai_used,
+        changes: res.changes.map((c) => Object.assign({}, c)) });
+    } catch (err) {
+      proposals.set("tailor", { title: "Adaptar a la oferta", note: err.message, ai_used: false, changes: [] });
+    } finally {
+      setBusy(button, false);
+    }
+    renderTailor();
+  });
+
+  const letterBox = document.getElementById("letter-box");
+  const letterText = document.getElementById("letter-text");
+  letterText.value = state.data.target.letter || "";
+  letterBox.hidden = !letterText.value;
+  letterText.addEventListener("input", () => { state.data.target.letter = letterText.value; changed(); });
+
+  document.getElementById("letter-btn").addEventListener("click", async (event) => {
+    if (letterText.value.trim() && !window.confirm("¿Sustituir la carta actual por un borrador nuevo?")) return;
+    const button = event.currentTarget;
+    setBusy(button, true, "Redactando…");
+    try {
+      await flush();
+      const res = await postJSON(urls.aiLetter, {});
+      letterText.value = res.letter;
+      state.data.target.letter = res.letter;
+      document.getElementById("letter-notes").replaceChildren(...res.notes.map((n) => h("li", {}, n)));
+      letterBox.hidden = false;
+      changed();
+      letterText.focus();
+    } catch (err) {
+      document.getElementById("letter-notes").replaceChildren(h("li", { class: "form-error" }, err.message));
+      letterBox.hidden = false;
+    } finally {
+      setBusy(button, false);
+    }
+  });
+
+  document.getElementById("letter-copy").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    try {
+      await navigator.clipboard.writeText(letterText.value);
+      button.textContent = "¡Copiada!";
+    } catch {
+      letterText.select();
+      button.textContent = "Cópiala a mano";
+    }
+    setTimeout(() => { button.textContent = "Copiar"; }, 1800);
+  });
+
+  document.getElementById("letter-download").addEventListener("click", () => {
+    const blob = new Blob([letterText.value], { type: "text/plain;charset=utf-8" });
+    const link = h("a", { href: URL.createObjectURL(blob), download: `carta-${(state.title || "cv").replace(/[^\w-]+/g, "-")}.txt` });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   });
 
   // ---------------------------------------------------------------- AI review

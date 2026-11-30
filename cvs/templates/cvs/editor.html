@@ -110,6 +110,22 @@
     <textarea id="offer-text" rows="9" placeholder="Pega aquí la descripción de la oferta…"></textarea>
     <button type="button" class="btn btn-primary btn-sm" id="offer-btn">Analizar oferta</button>
     <div id="offer-result" class="offer-result"></div>
+    <div class="offer-tools">
+      <button type="button" class="btn btn-sm" id="tailor-btn">Adaptar el CV a esta oferta</button>
+      <button type="button" class="btn btn-sm" id="letter-btn">Carta de presentación</button>
+    </div>
+    <div id="tailor-result"></div>
+    <section class="letter-box" id="letter-box" hidden>
+      <h3>Carta de presentación</h3>
+      <p class="muted small">Borrador con datos de tu CV y de la oferta. Completa lo que va entre corchetes: una carta
+        personal funciona mucho mejor que una genérica. Se guarda con este CV.</p>
+      <ul class="letter-notes" id="letter-notes"></ul>
+      <textarea id="letter-text" rows="16" maxlength="8000"></textarea>
+      <div class="share-actions">
+        <button type="button" class="btn btn-sm" id="letter-copy">Copiar</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="letter-download">Descargar .txt</button>
+      </div>
+    </section>
   </div>
 
   {% if ai_enabled %}
@@ -132,6 +148,8 @@
      data-photo-delete="{% url 'cvs:photo_delete' cv.pk %}"
      data-share="{% url 'cvs:share' cv.pk %}"
      data-ai-fix="{% url 'cvs:ai_fix' cv.pk %}"
+     data-ai-letter="{% url 'cvs:ai_letter' cv.pk %}"
+     data-ai-tailor="{% url 'cvs:ai_tailor' cv.pk %}"
      data-version-save="{% url 'cvs:version_save' cv.pk %}"
      data-version-restore="{% url 'cvs:version_restore' cv.pk %}"></div>
 {% endblock %}

@@ -23,7 +23,7 @@ from pydantic import ValidationError
 
 from cvbuilder.asyncutils import arender
 
-from . import ai, checks, fixes, importer, keywords, photos
+from . import ai, checks, fixes, importer, keywords, letters, offers, photos
 from .models import CV
 from .render import plain_text
 from .schema import normalize
@@ -526,3 +526,47 @@ async def cv_version_preview(request, pk: int):
     return await arender(request, "cvs/preview.html", {
         "cv": cv, "data": data, "lang": cv.language, "photo_url": _photo_url(cv) if show else "",
         "previous_label": _previous_info(cv.previous_saved_at)["label"] if cv.previous_saved_at else ""})
+
+
+async def _analyze_saved_offer(cv: CV):
+    """(OfferInfo, error response). Uses the AI if a slot is free, the rules otherwise."""
+    offer = cv.data.get("target", {}).get("offer", "").strip()
+    if len(offer) < 40:
+        return None, JsonResponse({"error": "no_offer", "detail": "Pega primero el texto de la oferta (al menos un "
+                                                                  "par de frases)."}, status=400)
+    try:
+        async with ai.ai_slot(), asyncio.timeout(settings.AI_TIMEOUT):
+            return await offers.analyze_offer(offer, cv.data), None
+    except (ai.AIBusy, TimeoutError):
+        return await offers.analyze_offer(offer, cv.data, use_ai=False), None
+
+
+@login_required
+@require_POST
+@json_errors
+async def ai_letter(request, pk: int):
+    """Cover letter draft for the saved job offer. The user edits it in the editor."""
+    cv = await _get_cv(request, pk)
+    info, error = await _analyze_saved_offer(cv)
+    if error:
+        return error
+    notes = []
+    if info.missing:
+        notes.append("La oferta menciona " + ", ".join(info.missing[:6]) + ", que no aparece en tu CV. Si tienes esa "
+                     "experiencia, menciónala en la carta.")
+    if not info.job_title:
+        notes.append("No hemos encontrado el nombre del puesto en la oferta: complétalo en la carta.")
+    return JsonResponse({"letter": letters.build_letter(cv.data, info, cv.language), "notes": notes,
+                         "ai_used": info.ai_used, "job_title": info.job_title, "company": info.company})
+
+
+@login_required
+@require_POST
+@json_errors
+async def ai_tailor(request, pk: int):
+    """Proposed changes to adapt the CV to the saved job offer (reviewed and applied by the user)."""
+    cv = await _get_cv(request, pk)
+    info, error = await _analyze_saved_offer(cv)
+    if error:
+        return error
+    return JsonResponse(fixes.propose_tailoring(cv.data, info, cv.language).as_dict())
