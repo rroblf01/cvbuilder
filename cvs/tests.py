@@ -1540,3 +1540,114 @@ class LabeledFormatTests(TestCase):
             data, _ = await importer.import_pdf(make_pdf(SAMPLE_CV_LINES[:6] + lines))
         jobs = next(s for s in data["sections"] if s["type"] == "experience")["items"]
         self.assertEqual([j["organization"] for j in jobs], ["", "Bar Pepe"])  # the job title is rejected
+
+
+UNKNOWN_FORMAT_LINES = [
+    "María Sánchez Ruiz",
+    "maria.sanchez@example.com  ·  600 123 456  ·  Málaga",
+    "Me gusta trabajar de cara al público y aprendo rápido. Busco un puesto estable",
+    "en hostelería o turismo donde pueda crecer profesionalmente.",
+    "2019 - 2023",
+    "Camarera en Restaurante El Puerto, Málaga",
+    "Atención a mesas, gestión de reservas y cobro en caja.",
+    "Formé a cuatro compañeros nuevos durante la temporada alta.",
+    "2017 - 2019",
+    "Recepcionista en Hotel Miramar",
+    "Check-in y check-out de clientes, atención telefónica en inglés.",
+    "2013 - 2017",
+    "Grado en Turismo, Universidad de Málaga",
+]
+
+
+class ImportSafetyNetTests(TestCase):
+    """Plan B for unknown formats and the checks after assembling an import."""
+
+    def _sections(self, data):
+        return {s["type"]: s for s in data["sections"]}
+
+    @override_settings(AI_ENABLED=False)
+    async def test_unknown_format_is_split_at_dates_with_rules_only(self):
+        data, report = await importer.import_pdf(make_pdf(UNKNOWN_FORMAT_LINES))
+        sections = self._sections(data)
+        self.assertNotIn("custom", sections)  # nothing is dumped into «Otros»
+        self.assertEqual(
+            [(j["role"], j["start"], j["end"]) for j in sections["experience"]["items"]],
+            [
+                ("Camarera en Restaurante El Puerto, Málaga", "2019-01", "2023-12"),
+                ("Recepcionista en Hotel Miramar", "2017-01", "2019-12"),
+            ],
+        )
+        school = sections["education"]["items"][0]
+        self.assertEqual((school["degree"], school["institution"]), ("Grado en Turismo", "Universidad de Málaga"))
+        self.assertIn("hostelería", sections["summary"]["text"])
+        self.assertEqual(data["personal"]["full_name"], "María Sánchez Ruiz")
+        self.assertEqual(data["personal"]["location"], "")  # a job line is not a location
+        self.assertTrue(any("fechas" in w for w in report.warnings))
+
+    @override_settings(AI_ENABLED=True)
+    async def test_unknown_format_with_ai_answers(self):
+        answers = {
+            ("employer", "Camarera"): "Restaurante El Puerto",
+            ("role", "Camarera"): "Camarera",
+            ("employer", "Recepcionista"): "Hotel Miramar",
+            ("role", "Recepcionista"): "Recepcionista",
+            ("school", "Grado"): "Universidad de Málaga",
+            ("degree", "Grado"): "Grado en Turismo",
+            ("employer", "Grado"): "Universidad de Málaga",  # wrong kind of answer: the rules still win
+        }
+
+        async def fake_extract(sem, task, text):
+            first = text.split()[0]
+            return answers.get((task, first), "NONE")
+
+        with mock.patch.object(ai, "_extract", fake_extract):
+            data, _ = await importer.import_pdf(make_pdf(UNKNOWN_FORMAT_LINES))
+        sections = self._sections(data)
+        self.assertEqual(
+            [(j["role"], j["organization"]) for j in sections["experience"]["items"]],
+            [("Camarera", "Restaurante El Puerto"), ("Recepcionista", "Hotel Miramar")],
+        )
+        self.assertEqual(len(sections["education"]["items"]), 1)
+
+    def test_audit_moves_nonsense_out_of_the_fields_and_asks_again(self):
+        item = importer.empty_item("experience")
+        item.update(
+            role="Fechas: del 1/05/2005 a 31/12/2005",
+            organization="Me encargaba de la contabilidad y de las nóminas de toda la plantilla.",
+        )
+        data = {"sections": [{"type": "experience", "title": "Experiencia", "items": [item]}]}
+        source = "Puesto: Administrativo\nEmpresa: Gestoría López\nFechas: del 1/05/2005 a 31/12/2005"
+        prepared = importer.Prepared(top=[], dated=[], labeled={}, personal={}, jobs=[])
+        prepared.sources[item["id"]] = source
+        jobs = importer._audit(data, prepared)
+        self.assertEqual((item["role"], item["organization"]), ("", ""))
+        self.assertIn("contabilidad", item["bullets"])  # the sentence is kept as a description
+        self.assertEqual(sorted(task for task, _, _ in jobs), ["employer", "role"])
+
+        report = importer.ImportReport()
+        found = {"employer": "Administrativo", "role": "Administrativo"}  # the company answer is a job title
+        importer._apply_repairs(data, jobs, [found[task] for task, _, _ in jobs], report)
+        self.assertEqual((item["role"], item["organization"]), ("Administrativo", ""))
+        self.assertTrue(report.warnings)  # still missing the company: the user is told
+
+    def test_repair_splits_role_and_company(self):
+        item = importer.empty_item("experience")
+        item.update(role="Camarero en Bar Pepe")
+        data = {"sections": [{"type": "experience", "title": "Experiencia", "items": [item]}]}
+        prepared = importer.Prepared(top=[], dated=[], labeled={}, personal={}, jobs=[])
+        prepared.sources[item["id"]] = "Camarero en Bar Pepe\nAtención en barra"
+        jobs = importer._audit(data, prepared)
+        self.assertEqual([task for task, _, _ in jobs], ["employer"])
+        report = importer.ImportReport()
+        importer._apply_repairs(data, jobs, ["Bar Pepe"], report)
+        self.assertEqual((item["role"], item["organization"]), ("Camarero", "Bar Pepe"))
+        self.assertEqual(report.warnings, [])
+
+    def test_questions_are_never_repeated(self):
+        item = importer.empty_item("education")
+        item.update(degree="Grado en Derecho")
+        data = {"sections": [{"type": "education", "title": "Formación", "items": [item]}]}
+        prepared = importer.Prepared(top=[], dated=[], labeled={}, personal={}, jobs=[])
+        prepared.sources[item["id"]] = "Grado en Derecho"
+        prepared.asked.add(("school", "Grado en Derecho"))  # already asked in round 1
+        self.assertEqual(importer._audit(data, prepared), [])

@@ -747,11 +747,19 @@ class Prepared:
     labeled: dict  # id(block) -> (records, preamble)
     personal: dict  # field -> value, from "Label: value" personal data
     jobs: list
+    # Unknown format (no experience/education heading): (lines before the first date, entries split at dates).
+    fallback: tuple[list[str], list[Entry]] | None = None
+    sources: dict = field(default_factory=dict)  # item id -> source text (for the checks after assembling)
+    asked: set = field(default_factory=set)  # (task, text) already sent to the model
 
 
 def _prepare(parsed: ParsedCV) -> Prepared:
     """CPU work before the AI calls: header candidates, dated or labeled entries and the extraction jobs."""
     top = _top_candidates(parsed)
+    fallback = _fallback_entries(parsed)
+    if fallback:
+        # The jobs start at the first date: only what comes before can hold the name and the headline.
+        top = [ln.replace("\t", " ") for ln in fallback[0][:15]]
     dated: list[tuple[Block, list[str], list[Entry]]] = []
     labeled_blocks: dict[int, tuple[list[labeled.Record], list[str]]] = {}
     for block in parsed.blocks:
@@ -793,7 +801,45 @@ def _prepare(parsed: ParsedCV) -> Prepared:
                     jobs.append(("degree", record, text))
                 if not record.get("institution"):
                     jobs.append(("school", record, text))
-    return Prepared(top=top, dated=dated, labeled=labeled_blocks, personal=personal, jobs=jobs[:60])
+    # Unknown format: ask what each dated chunk is (a job or studies) with one small question per field.
+    for entry in fallback[1] if fallback else []:
+        text = _entry_text(entry)
+        jobs += [(task, entry, text) for task in ("employer", "role", "school", "degree")]
+    jobs = jobs[:60]
+    return Prepared(
+        top=top,
+        dated=dated,
+        labeled=labeled_blocks,
+        personal=personal,
+        jobs=jobs,
+        fallback=fallback,
+        asked={(task, text) for task, _, text in jobs},
+    )
+
+
+def _fallback_entries(parsed: ParsedCV) -> tuple[list[str], list[Entry]] | None:
+    """Plan B for formats without recognisable headings: split the loose text at the lines with dates."""
+    if any(b.kind in ("experience", "education") for b in parsed.blocks):
+        return None
+    preamble, entries = split_entries(parsed.top)
+    for entry in entries:
+        # "2019 - 2023" on its own line followed by "Camarera en Restaurante El Puerto": the title comes after.
+        first = entry.body[0].strip() if entry.body else ""
+        if (
+            not entry.header
+            and 0 < len(words(first)) <= 12
+            and not first.endswith((".", ":"))
+            and not EMAIL_FIND_RE.search(first)
+            and not PHONE_RE.search(first)
+        ):
+            entry.header.append(entry.body.pop(0))
+    entries = [e for e in entries if e.header][:12]
+    return (preamble, entries) if entries else None
+
+
+def _entry_text(entry: Entry) -> str:
+    """What the model reads for one dated entry: its title lines and the start of its description."""
+    return "\n".join(entry.header + entry.extra + entry.body[:3])[:600]
 
 
 def _record_text(record: labeled.Record) -> str:
@@ -804,18 +850,32 @@ async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict
     """Rules + AI. CPU-bound steps run in worker threads so the event loop never stalls on big PDFs."""
     report = ImportReport()
     prepared = await sync_to_async(_prepare, thread_sensitive=False)(parsed)
-    jobs = prepared.jobs
-    answers: list[str | None] = [None] * len(jobs)
-    if use_ai and jobs:
-        sem = asyncio.Semaphore(settings.AI_CONCURRENCY)
+    # One time budget for both rounds of questions.
+    deadline = asyncio.get_running_loop().time() + settings.AI_TIMEOUT
+    sem = asyncio.Semaphore(settings.AI_CONCURRENCY)
+
+    async def ask(jobs: list) -> list[str | None]:
+        if not (use_ai and jobs):
+            return [None] * len(jobs)
         try:
-            async with asyncio.timeout(settings.AI_TIMEOUT):
+            async with asyncio.timeout_at(deadline):
                 answers = await asyncio.gather(*(ai._extract(sem, task, text) for task, _, text in jobs))
-            report.ai_used = any(a is not None for a in answers)
         except TimeoutError:
-            report.warnings.append("La IA ha tardado demasiado; se han usado solo reglas.")
+            if "La IA ha tardado demasiado; se han usado solo reglas." not in report.warnings:
+                report.warnings.append("La IA ha tardado demasiado; se han usado solo reglas.")
+            return [None] * len(jobs)
+        report.ai_used = report.ai_used or any(a is not None for a in answers)
+        return answers
+
+    # Round 1: the fields the rules cannot tell apart (name, headline, role vs company...).
+    jobs = prepared.jobs
+    answers = await ask(jobs)
     ai_answer = {(task, id(target)): answer for (task, target, _), answer in zip(jobs, answers, strict=True)}
     data = await sync_to_async(_assemble, thread_sensitive=False)(parsed, prepared, ai_answer, report)
+    # Round 2: check that what was imported makes sense and ask again, entry by entry, for what is missing.
+    repairs = await sync_to_async(_audit, thread_sensitive=False)(data, prepared)
+    answers = await ask(repairs)
+    await sync_to_async(_apply_repairs, thread_sensitive=False)(data, repairs, answers, report)
     return data, report
 
 
@@ -899,6 +959,7 @@ def _assemble(parsed: ParsedCV, prepared: Prepared, ai_answer: dict, report: Imp
             for record in records:
                 item = _item_from_record(kind, record, ai_answer)
                 if item is not None:
+                    prepared.sources[item["id"]] = _record_text(record)
                     if kind != "languages":
                         _attach_logo(
                             item,
@@ -996,6 +1057,7 @@ def _assemble(parsed: ParsedCV, prepared: Prepared, ai_answer: dict, report: Imp
                     bullets="\n".join(bullets),
                 )
             _attach_logo(item, entry.header, parsed, report)
+            prepared.sources[item["id"]] = _entry_text(entry)
             section["items"].append(item)
         loose = [ln.replace("\t", " ") for ln in preamble if ln != "\x00skills"]
         if not entries and loose:
@@ -1019,6 +1081,37 @@ def _assemble(parsed: ParsedCV, prepared: Prepared, ai_answer: dict, report: Imp
                     item = empty_item(kind)
                     item["degree"] = line[:200]
                     section["items"].append(item)
+
+    fallback_items = 0
+    if prepared.fallback:
+        for entry in prepared.fallback[1]:
+            built = _item_from_loose_entry(entry, ai_answer)
+            if built is None:
+                continue
+            kind, item = built
+            skills += entry.skills
+            _attach_logo(item, entry.header, parsed, report)
+            prepared.sources[item["id"]] = _entry_text(entry)
+            section_for(kind, "")["items"].append(item)
+            fallback_items += 1
+        if fallback_items:
+            report.warnings.append(
+                "El CV no tiene secciones reconocibles: se ha repartido por fechas. Revisa experiencia y formación."
+            )
+            # Paragraphs before the first date are the profile; the rest (name, contact) is already used.
+            used = {fold(v) for v in (name, headline, location) if v}
+            prose = [
+                ln.replace("\t", " ")
+                for ln in prepared.fallback[0]
+                if fold(ln.replace("\t", " ")) not in used
+                and not EMAIL_RE.search(ln)
+                and not PHONE_RE.search(ln)
+                and not URL_RE.search(ln)
+                and ln != "\x00skills"
+            ]
+            text = paragraphs([ln for ln in prose if len(words(ln)) >= 4])
+            if text and "summary" not in by_kind:
+                section_for("summary", "")["text"] = text[:5000]
 
     if skills:
         unique = list(dict.fromkeys(s for s in skills if 1 < len(s) <= 40 and not URL_RE.fullmatch(s) and "@" not in s))
@@ -1057,7 +1150,7 @@ def _assemble(parsed: ParsedCV, prepared: Prepared, ai_answer: dict, report: Imp
     order = ["summary", "experience", "education", "skills", "languages", "certifications", "projects", "custom"]
     sections.sort(key=lambda section: order.index(section["type"]))
 
-    if not parsed.blocks:
+    if not parsed.blocks and not fallback_items:
         report.warnings.append(
             "No se han reconocido secciones; se ha guardado el texto en «Otros» para que lo repartas."
         )
@@ -1160,6 +1253,174 @@ def _item_from_record(kind: str, record: labeled.Record, ai_answer: dict) -> dic
     if kind in ("experience", "education", "certifications", "projects"):
         item.update(start=start, end="" if current else end, current=current)
     return item if any(v for k, v in item.items() if k != "id" and isinstance(v, str)) else None
+
+
+DEGREE_WORDS = re.compile(
+    r"\b(grado|licenciatura|licenciad[oa]|diplomatura|diplomad[oa]|ingenier[ií]a|m[aá]ster|master|doctorado|"
+    r"bachillerato|ciclo formativo|ciclo de grado|t[eé]cnico superior|fp|formaci[oó]n profesional|eso|"
+    r"graduad[oa]|bachelor|bsc|ba|msc|mba|phd|degree)\b",
+    re.IGNORECASE,
+)
+
+
+def _strip_part(whole: str, part: str) -> str:
+    """'Camarera en Restaurante El Puerto, Málaga' minus 'Restaurante El Puerto' -> 'Camarera'."""
+    if not part or fold(part) == fold(whole):
+        return whole
+    m = re.search(re.escape(part), whole, re.IGNORECASE)
+    if not m:
+        return whole
+    head = whole[: m.start()]
+    connector = r"\s*(?:\b(?:en|at|in|para|for|de|del)\b|[-–—,·|@(])\s*$"
+    head = re.sub(connector, "", head).strip(" ,·-–—|")
+    return head if len(words(head)) >= 1 else whole
+
+
+def _item_from_loose_entry(entry: Entry, ai_answer: dict) -> tuple[str, dict] | None:
+    """Plan B: decide whether a dated chunk of an unknown format is a job or studies, and fill its fields.
+
+    The rules (keywords in the title line) weigh more than the model, which only copies spans that are
+    checked against the text."""
+    text = _entry_text(entry)
+    title = " · ".join(entry.header)
+
+    def answer(task: str, exclude: tuple[str, ...] = (), reject: re.Pattern | None = None) -> str:
+        return _pick_answer(ai_answer.get((task, id(entry))), text, exclude=exclude, reject=reject)
+
+    school = answer("school", reject=ROLE_WORDS)
+    degree = answer("degree", exclude=(school,), reject=ROLE_WORDS)
+    employer = answer("employer", exclude=(degree,), reject=ROLE_WORDS)
+    role = answer("role", exclude=(employer, school))
+    edu = 2 * bool(INSTITUTION_WORDS.search(title) or DEGREE_WORDS.search(title)) + bool(school or degree)
+    job = 2 * bool(ROLE_WORDS.search(title)) + bool(employer or role)
+    if not edu and not job:
+        return None
+    kind = "education" if edu > job else "experience"
+    item = empty_item(kind)
+    item.update(start=entry.start, end="" if entry.current else entry.end, current=entry.current)
+    bullets = "\n".join(to_bullets(entry.body))
+    if kind == "experience":
+        role = role or entry.header[0]
+        employer = employer if employer and fold(employer) != fold(role) else ""
+        item.update(
+            role=_strip_part(role, employer)[:200],
+            organization=employer[:200],
+            bullets=bullets,
+            technologies=_technologies(entry),
+        )
+        if entry.extra:
+            item["location"] = entry.extra[0][:200]
+    else:
+        if not (degree or school):  # rules only: "Grado en Turismo, Universidad de Málaga"
+            parts = [p.strip() for p in re.split(r",|\s[-–—|·]\s", title) if p.strip()]
+            school = next((p for p in parts if INSTITUTION_WORDS.search(p)), "")
+            degree = next((p for p in parts if p != school), "")
+        degree = degree or title
+        item.update(
+            degree=_strip_part(degree, school)[:200],
+            institution=school[:200],
+            bullets=bullets,
+            technologies=_technologies(entry),
+        )
+    return kind, item
+
+
+# --- 4. Checks after assembling: does what was imported make sense? ---------------------------------
+
+LABEL_PREFIX_RE = re.compile(r"^[^:/]{2,30}:\s*\S")
+DMY_RE = re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b")
+# field -> extraction task, per section
+REPAIR_FIELDS = {
+    "experience": (("organization", "employer"), ("role", "role")),
+    "education": (("institution", "school"), ("degree", "degree")),
+}
+
+
+def _suspicious(value: str) -> bool:
+    """A field value that is clearly not a job title / company / degree / school."""
+    n = len(words(value))
+    return bool(
+        n > 14
+        or (value.rstrip().endswith(".") and n > 6)
+        or LABEL_PREFIX_RE.match(value)
+        or RANGE_RE.search(value)
+        or DMY_RE.search(value)
+        or "@" in value
+        or URL_RE.search(value)
+    )
+
+
+def _audit(data: dict, prepared: Prepared) -> list[tuple[str, dict, str]]:
+    """Clean up fields that make no sense and list the small questions that could fill the empty ones.
+
+    A suspicious value never gets lost: sentences go to the description, the rest is dropped only when it
+    is a date or a "Label: value" left-over that the dates/labels already cover."""
+    jobs: list[tuple[str, dict, str]] = []
+    for section in data["sections"]:
+        fields = REPAIR_FIELDS.get(section["type"])
+        if not fields:
+            continue
+        for item in section.get("items", []):
+            moved = []
+            for name, _ in fields:
+                value = item.get(name, "")
+                if value and _suspicious(value):
+                    if len(words(value)) > 6 and not RANGE_RE.search(value):
+                        moved.append(value)
+                    item[name] = ""
+            (first, _), (second, _) = fields
+            if item.get(first) and fold(item[first]) == fold(item.get(second, "")):
+                item[first] = ""  # the same text as company and job title: it is the title
+            if moved:
+                item["bullets"] = "\n".join([*moved, item["bullets"]] if item.get("bullets") else moved)
+            text = prepared.sources.get(item.get("id"))
+            if not text or not any(v for k, v in item.items() if k != "id" and isinstance(v, str)):
+                continue
+            for name, task in fields:
+                if not item.get(name) and (task, text) not in prepared.asked:
+                    prepared.asked.add((task, text))
+                    jobs.append((task, item, text))
+    return jobs[:40]
+
+
+def _apply_repairs(data: dict, repairs: list, answers: list, report: ImportReport) -> None:
+    """Fill the empty fields with the grounded answers of round 2, then warn about what is still missing."""
+    found = {(task, id(item)): answer for (task, item, _), answer in zip(repairs, answers, strict=True)}
+    sources = {id(item): text for _, item, text in repairs}
+    for section in data["sections"]:
+        fields = REPAIR_FIELDS.get(section["type"])
+        if not fields:
+            continue
+        (org_field, org_task), (title_field, title_task) = fields
+        for item in section.get("items", []):
+            text = sources.get(id(item))
+            if not text:
+                continue
+            if not item.get(org_field):
+                org = _pick_answer(
+                    found.get((org_task, id(item))), text, exclude=(item.get(title_field, ""),), reject=ROLE_WORDS
+                )
+                # "Camarera en Restaurante El Puerto" was taken as the title: split it.
+                if org and fold(org) != fold(item.get(title_field, "")):
+                    item[org_field] = org[:200]
+                    item[title_field] = _strip_part(item.get(title_field, ""), org)
+            if not item.get(title_field):
+                item[title_field] = _pick_answer(
+                    found.get((title_task, id(item))), text, exclude=(item.get(org_field, ""),)
+                )[:200]
+    missing = []
+    for section in data["sections"]:
+        fields = REPAIR_FIELDS.get(section["type"])
+        if not fields:
+            continue
+        for item in section.get("items", []):
+            has_content = any(v for k, v in item.items() if k != "id" and isinstance(v, str))
+            if has_content and any(not item.get(name) for name, _ in fields):
+                missing.append(section["title"])
+    if missing:
+        counts = {title: missing.count(title) for title in missing}
+        detail = ", ".join(f"{n} en «{title}»" for title, n in counts.items())
+        report.warnings.append(f"Hay entradas con algún dato sin rellenar ({detail}); revísalas.")
 
 
 def _skills_from_paragraphs(lines: list[str]) -> list[str]:
