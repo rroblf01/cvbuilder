@@ -7,6 +7,7 @@ variables so that no secret has to live in the repository.
 
 import os
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 from django.utils.csp import CSP
 
@@ -70,7 +71,6 @@ CACHES = {
 
 
 INSTALLED_APPS = [
-    "daphne",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -115,12 +115,34 @@ TEMPLATES = [
 ASGI_APPLICATION = "cvbuilder.asgi.application"
 
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": os.environ.get("DJANGO_DB_PATH", BASE_DIR / "db.sqlite3"),
+database_uri = os.environ.get("CVBUILDER_DATABASE_URI")
+if database_uri:
+    _url = urlparse(database_uri)
+    if _url.scheme not in ("postgres", "postgresql"):
+        raise ValueError(
+            f"CVBUILDER_DATABASE_URI must use postgres:// or postgresql:// scheme, got: {_url.scheme}"
+        )
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": (_url.path or "/").lstrip("/") or "jirrabit",
+            "USER": unquote(_url.username) if _url.username else "",
+            "PASSWORD": unquote(_url.password) if _url.password else "",
+            "HOST": _url.hostname or "127.0.0.1",
+            "PORT": str(_url.port) if _url.port else "5432",
+            "CONN_MAX_AGE": int(os.environ.get("CVBUILDER_DB_CONN_MAX_AGE", "20")),
+            "OPTIONS": {
+                "application_name": "jirrabit",
+            },
+        }
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": os.environ.get("DJANGO_DB_PATH", BASE_DIR / "db.sqlite3"),
+        }
+    }
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
