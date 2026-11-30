@@ -269,6 +269,8 @@ def guide_findings() -> list[Finding]:
 
 
 def review(data: dict, lang: str = "es") -> dict:
+    from .fixes import is_fixable
+
     """Findings plus a 0-100 readiness score (dismissed findings don't count)."""
     dismissed = set(data.get("dismissed", []))
     findings = run_checks(data, lang)
@@ -278,6 +280,6 @@ def review(data: dict, lang: str = "es") -> dict:
             score -= PENALTY[f.level]
     return {
         "score": max(0, min(100, score)),
-        "findings": [asdict(f) | {"dismissed": f.id in dismissed} for f in findings],
+        "findings": [asdict(f) | {"dismissed": f.id in dismissed, "fixable": is_fixable(f.id)} for f in findings],
         "guide": [asdict(f) | {"dismissed": f.id in dismissed} for f in guide_findings()],
     }

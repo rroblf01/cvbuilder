@@ -113,6 +113,7 @@
      data-ai-offer="{% url 'cvs:ai_offer' cv.pk %}"
      data-photo-upload="{% url 'cvs:photo_upload' cv.pk %}"
      data-photo-delete="{% url 'cvs:photo_delete' cv.pk %}"
-     data-share="{% url 'cvs:share' cv.pk %}"></div>
+     data-share="{% url 'cvs:share' cv.pk %}"
+     data-ai-fix="{% url 'cvs:ai_fix' cv.pk %}"></div>
 {% endblock %}
 {% block scripts %}<script src="{% static 'js/editor.js' %}"></script>{% endblock %}

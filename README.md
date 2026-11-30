@@ -18,6 +18,9 @@ ATS / AI screening tools that read them first.
   cannot silently overwrite each other.
 - **Recommendations** for the AI-recruiting era, recalculated on every save, with
   a 0-100 readiness score. They are suggestions: each one can be ignored.
+- **"Fix with AI" for recommendations**: proposes concrete changes (add, remove
+  or modify, shown as before/after). Nothing is applied automatically: each
+  change can be edited, applied or discarded.
 - **Job offer match**: paste an offer and see which of its keywords your CV
   covers.
 - **AI review** with a small local model (Ollama) through `pydantic_ai`.
@@ -128,6 +131,16 @@ opinion. The prompts were chosen by measuring them on a labelled set of CV lines
 
 All model calls are async, limited by a semaphore and a global timeout. If the
 model is unavailable, the app keeps working without AI.
+
+### Fix proposals (`cvs/fixes.py`)
+
+Each recommendation that can be solved with the CV's own data gets a list of
+changes. The model is only used where it proved reliable (hybrid rewrites of
+achievement lines, grounded skill and profession extraction); the rest
+(clichés, first person, duplicates, ordering, splitting long lines…) is
+rule-based. Rewrites are rejected if they drop any content word of the
+original. Recommendations that need information only the user has (phone,
+dates…) do not offer a fix.
 
 ### Not found pages (`cvbuilder/errors.py`)
 

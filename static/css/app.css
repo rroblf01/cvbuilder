@@ -365,6 +365,28 @@ input[type=file] { font: inherit; padding: .4rem 0; }
 .guide summary { cursor: pointer; font-weight: 600; padding: .5rem 0; }
 .guide .findings { margin-top: .4rem; }
 
+/* AI fix proposals */
+.btn-ai { margin-left: auto; padding: .2rem .6rem; font-size: .8rem; border-color: var(--primary); color: var(--primary); }
+.btn-ai:hover { background: var(--primary-soft); }
+.finding-actions { align-items: center; flex-wrap: wrap; }
+.proposal { margin-top: .6rem; padding: .65rem; border-radius: 8px; background: var(--surface-2); display: grid; gap: .5rem; }
+.proposal-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.finding .proposal-note { margin: 0; font-size: .82rem; }
+.change { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: .55rem .6rem;
+  display: grid; gap: .4rem; }
+.change.applied, .change.discarded { opacity: .65; }
+.change-head { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; }
+.badge-op-add { background: var(--ok-soft); color: var(--ok); }
+.badge-op-remove { background: var(--danger-soft); color: var(--danger); }
+.badge-op-modify { background: var(--warn-soft); color: var(--warn); }
+.change-before {
+  padding: .35rem .5rem; border-radius: 6px; background: var(--danger-soft); color: var(--text);
+  text-decoration: line-through; text-decoration-color: var(--danger); white-space: pre-wrap; font-size: .85rem;
+}
+.change-after { font-size: .85rem; border-color: var(--ok) !important; background: var(--ok-soft) !important; min-height: 0; }
+.change-after.readonly { padding: .35rem .5rem; border: 1px solid; border-radius: 6px; white-space: pre-wrap; }
+.change-actions { display: flex; gap: .35rem; align-items: center; }
+
 .suggestion { background: var(--ok-soft); border-radius: 8px; padding: .5rem .65rem; margin: .35rem 0; }
 .suggestion p { color: var(--text); margin: .1rem 0 .4rem; font-weight: 500; }
 .applied { color: var(--ok); font-weight: 600; }

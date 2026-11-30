@@ -21,4 +21,5 @@ urlpatterns = [
     path("<int:pk>/exportar/", views.cv_export, name="export"),
     path("<int:pk>/ia/revisar/", views.ai_review, name="ai_review"),
     path("<int:pk>/ia/oferta/", views.ai_offer, name="ai_offer"),
+    path("<int:pk>/ia/arreglar/", views.ai_fix, name="ai_fix"),
 ]

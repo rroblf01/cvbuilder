@@ -231,6 +231,11 @@ def validate_rewrite(base: str, candidate: str, lang: str) -> bool:
     # Every original number must survive and no number may be invented.
     if numbers(without_placeholders) != numbers(base):
         return False
+    # Nothing from the original may disappear (names, tools, facts): the model can only add a result.
+    candidate_words = {fold(w).strip(".") for w in cand_words}
+    content = [fold(w).strip(".") for w in base_words if len(w.strip(".")) > 3]
+    if content and sum(w in candidate_words for w in content) / len(content) < 0.9:
+        return False
     original = {fold(w).strip(".") for w in base_words}
     rest = [w.strip(".") for w in words(without_placeholders)[1:] if w.strip(".")]
     new_words = [w for w in rest if len(w) > 3 and fold(w) not in original and fold(w) not in ALLOWED_NEW[lang]]

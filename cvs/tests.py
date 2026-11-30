@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from . import ai, checks, importer, keywords, photos, verbs
+from . import ai, checks, fixes, importer, keywords, photos, verbs
 from .models import CV
 from .schema import normalize
 from .structures import STRUCTURES, initial_data
@@ -81,6 +81,12 @@ class RewriteValidatorTests(TestCase):
         self.assertFalse(ai.validate_rewrite("Programé en Python cosas del backend",
                                              "Programé APIs en Python con Kubernetes y AWS.", "es"))
         self.assertFalse(ai.validate_rewrite("Hice informes", "Hací informes mensuales para la dirección.", "es"))
+
+    def test_rejects_dropped_content(self):
+        base = "Los microservicios están desplegados con Kubernetes y usamos Celery junto a RabbitMQ"
+        self.assertFalse(ai.validate_rewrite(
+            base, "Los microservicios están desplegados con Kubernetes, reduciendo el tiempo un [X]%.", "es"))
+        self.assertTrue(ai.validate_rewrite(base, base + ", reduciendo el tiempo de despliegue un [X]%.", "es"))
 
     def test_rejects_nonsense_direction(self):
         self.assertFalse(ai.validate_rewrite("Gestioné las redes sociales",
@@ -633,3 +639,75 @@ class ErrorPageTests(TestCase):
         self.assertContains(response, "La sesión ha caducado", status_code=403)
         response = await client.post(reverse("accounts:login"), "{}", content_type="application/json")
         self.assertEqual(response.json()["error"], "La sesión ha caducado")
+
+
+@override_settings(AI_ENABLED=False)
+class FixTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ana", password="clave-segura-123")
+        self.other = User.objects.create_user("luis", password="clave-segura-123")
+        self.data = initial_data("chronological")
+        sections = {s["type"]: s for s in self.data["sections"]}
+        sections["summary"]["text"] = ("Yo soy una persona trabajadora, responsable y proactiva. "
+                                       "Me llamo Ana y soy desarrolladora backend con Python.")
+        self.exp = sections["experience"]["items"][0]
+        self.exp.update(role="Desarrolladora backend", organization="Acme", start="2019-01", current=True,
+                        bullets="Me encargaba de las APIs con Django\nReduje costes un 20% con caché")
+        sections["skills"]["items"][0]["keywords"] = "Python, Django, python"
+        self.cv = CV.objects.create(owner=self.user, title="CV", data=self.data)
+
+    async def propose(self, finding_id):
+        finding = next(f for f in checks.run_checks(self.data, "es") if f.id == finding_id)
+        return await fixes.propose(vars(finding), self.data, "es")
+
+    async def test_first_person(self):
+        proposal = await self.propose("summary:first-person")
+        afters = [c.after for c in proposal.changes]
+        self.assertIn("Persona trabajadora, responsable y proactiva.", afters)
+        self.assertIn("Desarrolladora backend con Python.", afters)
+
+    async def test_cliche_only_sentence_is_removed(self):
+        proposal = await self.propose("summary:cliches")
+        self.assertEqual([(c.op, c.before) for c in proposal.changes],
+                         [("remove", "Yo soy una persona trabajadora, responsable y proactiva.")])
+
+    async def test_weak_opener_rewritten_with_rules(self):
+        proposal = await self.propose(f"exp:weak:{self.exp['id']}")
+        change = proposal.changes[0]
+        self.assertEqual((change.op, change.before), ("modify", "Me encargaba de las APIs con Django"))
+        self.assertTrue(change.after.startswith("Gestioné las APIs con Django"))
+        self.assertEqual(change.target, {"kind": "bullet", "section": self.data["sections"][1]["id"],
+                                         "item": self.exp["id"]})
+
+    async def test_duplicate_skills_and_languages(self):
+        proposal = await self.propose("skills:dupes")
+        self.assertEqual([(c.op, c.before) for c in proposal.changes], [("remove", "python")])
+        proposal = await self.propose("languages:missing")
+        self.assertEqual(proposal.changes[0].target["fields"], {"language": "Español", "level": "Nativo"})
+
+    async def test_headline_from_latest_role(self):
+        proposal = await self.propose("personal:headline")
+        self.assertEqual(proposal.changes[0].after, "Desarrolladora backend | Python, Django, python")
+
+    def test_not_fixable_findings(self):
+        self.assertFalse(fixes.is_fixable("personal:phone"))
+        review = checks.review(self.data)
+        flags = {f["id"]: f["fixable"] for f in review["findings"]}
+        self.assertFalse(flags["personal:name"])
+        self.assertTrue(flags["summary:cliches"])
+
+    async def test_endpoint(self):
+        url = reverse("cvs:ai_fix", args=[self.cv.pk])
+        await self.async_client.aforce_login(self.user)
+        response = await self.async_client.post(url, json.dumps({"finding": "summary:first-person"}),
+                                                content_type="application/json")
+        body = response.json()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(body["changes"][0]["op"], "modify")
+        response = await self.async_client.post(url, json.dumps({"finding": "summary:missing"}),
+                                                content_type="application/json")
+        self.assertEqual(response.json()["note"], "Este punto ya está resuelto.")
+        await self.async_client.aforce_login(self.other)
+        response = await self.async_client.post(url, json.dumps({"finding": "summary:first-person"}),
+                                                content_type="application/json")
+        self.assertEqual(response.status_code, 404)

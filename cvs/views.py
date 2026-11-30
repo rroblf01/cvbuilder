@@ -1,3 +1,4 @@
+import asyncio
 import copy
 import functools
 import json
@@ -21,7 +22,7 @@ from pydantic import ValidationError
 
 from cvbuilder.asyncutils import arender
 
-from . import ai, checks, importer, keywords, photos
+from . import ai, checks, fixes, importer, keywords, photos
 from .models import CV
 from .render import plain_text
 from .schema import normalize
@@ -390,3 +391,25 @@ async def public_photo(request, slug: str):
     response = HttpResponse(bytes(cv.photo), content_type=cv.photo_type)
     response["Content-Security-Policy"] = "default-src 'none'"
     return _no_index(response)
+
+
+@login_required
+@require_POST
+@json_errors
+async def ai_fix(request, pk: int):
+    """Proposed changes to solve one recommendation. Nothing is applied: the user reviews each change."""
+    cv = await _get_cv(request, pk)
+    finding_id = str(_json_body(request).get("finding") or "")[:120]
+    finding = next((f for f in checks.run_checks(cv.data, cv.language) if f.id == finding_id), None)
+    if finding is None:
+        return JsonResponse({"changes": [], "note": "Este punto ya está resuelto.", "ai_used": False})
+    if not fixes.is_fixable(finding.id):
+        return JsonResponse({"changes": [], "ai_used": False,
+                             "note": "Este punto necesita información que solo tú conoces."})
+    try:
+        async with asyncio.timeout(settings.AI_TIMEOUT):
+            proposal = await fixes.propose(asdict(finding), cv.data, cv.language)
+    except TimeoutError:
+        return JsonResponse({"error": "timeout", "detail": "La IA ha tardado demasiado. Inténtalo de nuevo."},
+                            status=504)
+    return JsonResponse(proposal.as_dict())
