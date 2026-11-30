@@ -1,0 +1,68 @@
+{% load cv_tags %}
+{# One CV section (shared by every theme). Context: section, lang. #}
+<section class="cv-section section-{{ section.type }}" id="s-{{ section.id }}">
+  <h2><span>{{ section.title }}</span></h2>
+  {% if section.type == "summary" %}
+    <div class="summary">{% for paragraph in section.text|as_lines %}<p>{{ paragraph }}</p>{% endfor %}</div>
+  {% elif section.type == "skills" %}
+    <div class="skills">
+      {% for item in section.items %}
+        {% if item.keywords %}
+          {# djlint:off #}
+  <p class="skill-group">{% if item.name %}<strong class="skill-label">{{ item.name }}:</strong> {% endif %}<span class="tags">{% for kw in item.keywords|as_keywords %}<span class="tag">{{ kw }}</span>{% if not forloop.last %}<span class="sep">, </span>{% endif %}{% endfor %}</span></p>
+          {# djlint:on #}
+        {% endif %}
+      {% endfor %}
+    </div>
+  {% elif section.type == "languages" %}
+    <ul class="languages">
+      {% for item in section.items %}
+        {% if item.language %}
+          {# djlint:off #}
+  <li><strong>{{ item.language }}</strong>{% if item.level %}<span class="level"><span class="lvl-sep"> · </span>{{ item.level }}</span>{% endif %}<span class="level-bars" data-level="{{ item.level|level_score }}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></li>
+          {# djlint:on #}
+        {% endif %}
+      {% endfor %}
+    </ul>
+  {% else %}
+    <div class="entries">
+      {% for item in section.items %}
+        {% item_heading section.type item as heading %}
+        {% date_range item lang as dates %}
+        {% if section.type == "experience" or section.type == "education" or section.type == "projects" %}
+          {% duration item lang as length %}
+        {% endif %}
+        {% if heading.0 or heading.1 or dates or item.bullets %}
+          <div class="entry">
+            <div class="entry-head">
+              {# djlint:off #}
+    <h3 class="entry-title">{{ heading.0|default:heading.1 }}</h3>
+              {# djlint:on #}
+              {# djlint:off #}
+    {% if dates %}<span class="when"><span class="dates">{{ dates }}</span>{% if length %}<span class="duration"><span class="dur-sep"> · </span>{{ length }}</span>{% endif %}</span>{% endif %}
+              {# djlint:on #}
+            </div>
+            {% if heading.0 and heading.1 or item.location %}
+              {# djlint:off #}
+    <p class="entry-sub">{% if heading.0 and heading.1 %}<span class="org">{{ heading.1 }}</span>{% endif %}{% if heading.0 and heading.1 and item.location %}<span class="dot"> · </span>{% endif %}{% if item.location %}<span class="loc">{{ item.location }}</span>{% endif %}</p>
+              {# djlint:on #}
+            {% endif %}
+            {% if item.url %}<p class="entry-link"><a href="{{ item.url }}">{{ item.url|cut:"https://"|cut:"http://" }}</a></p>{% endif %}
+            {% with bullets=item.bullets|as_lines %}
+              {% if bullets %}
+                <ul class="bullets">{% for b in bullets %}<li>{{ b }}</li>{% endfor %}</ul>
+              {% endif %}
+            {% endwith %}
+            {% with techs=item.technologies|as_keywords %}
+              {% if techs %}
+                {# djlint:off #}
+    <p class="entry-tech"><strong class="tech-label">{% if lang == "en" %}Technologies{% else %}Tecnologías{% endif %}:</strong> <span class="tags">{% for t in techs %}<span class="tag">{{ t }}</span>{% if not forloop.last %}<span class="sep">, </span>{% endif %}{% endfor %}</span></p>
+                {# djlint:on #}
+              {% endif %}
+            {% endwith %}
+          </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>

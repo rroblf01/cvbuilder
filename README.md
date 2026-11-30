@@ -26,9 +26,11 @@ ATS / AI screening tools that read them first.
 - **Job offer match**: paste an offer and see which of its keywords your CV
   covers.
 - **AI review** with a small local model (Ollama) through `pydantic_ai`.
-- **Designs**: four visual themes (classic, modern, elegant, compact) and seven
-  accent colours. All of them keep a single column of real text, which is what
-  ATS parsers read reliably; colour, rules and icons are pure CSS decoration.
+- **Designs**: five visual themes (classic, modern, elegant, compact and
+  sidebar) and seven accent colours. The first four keep a single column of
+  real text, which is what ATS parsers read most reliably; the sidebar theme
+  puts photo, contact and languages in a side column (its HTML keeps a linear
+  reading order). Colour, rules, icons and level bars are pure CSS decoration.
 - **Public link**: optionally publish the CV at `/preview/<name>/` (name chosen
   by the user, unique) as a web page identical to the PDF, with a download
   button. It is marked `noindex` and can be unpublished at any time.

@@ -267,6 +267,11 @@ THEMES: dict[str, dict] = {
     "modern": {"label": "Moderno", "description": "Cabecera de color, línea de tiempo y etiquetas."},
     "elegant": {"label": "Elegante", "description": "Tipografía serif y cabecera centrada."},
     "compact": {"label": "Compacto", "description": "Más contenido por página, para ajustar a una."},
+    "sidebar": {
+        "label": "Barra lateral",
+        "description": "Foto, contacto e idiomas en una columna lateral; experiencia a todo el ancho. Algunos ATS "
+        "leen peor las columnas.",
+    },
 }
 # Accent colours (the hex value is only used for the swatches in the editor;
 # cv.css defines the same colours as classes because the CSP forbids inline styles).

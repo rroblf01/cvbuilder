@@ -185,6 +185,90 @@ a { color: inherit; text-decoration: none; }
 .theme-compact .bullets { margin-top: 2pt; }
 .theme-compact .bullets li { margin-bottom: 1pt; }
 
+/* ======================= Sidebar ======================= */
+/* Top block in two columns (side: photo, contact, languages; main: summary, skills), then the rest at full
+   width. The DOM order is side -> main -> rest, which is also the reading order for parsers. */
+.theme-sidebar {
+  --ink: #1f2d3d;
+  --muted: #5c6b7a;
+  --rule: #dfe4ea;
+  --font: "Avenir Next", "Nunito Sans", "Segoe UI", Helvetica, Arial, sans-serif;
+  --size: 9.8pt;
+}
+.theme-sidebar .cv-top { display: grid; grid-template-columns: 31% 1fr; gap: 0 26pt; margin-bottom: 6pt; }
+.theme-sidebar .cv-header { margin: 0; }
+.theme-sidebar .cv-header.has-photo { display: block; }
+.theme-sidebar .cv-photo { width: 34mm; height: 34mm; margin: 0 auto 10pt; }
+.theme-sidebar h1 { font-size: 20pt; color: var(--ink); line-height: 1.15; }
+.theme-sidebar .headline {
+  margin: 4pt 0 0; padding-bottom: 9pt; border-bottom: .8pt solid var(--rule); color: var(--ink);
+  font-size: 9.5pt; font-weight: 500; text-transform: uppercase; letter-spacing: .02em;
+}
+.theme-sidebar .side-label {
+  margin: 9pt 0 4pt; font-size: 8.5pt; text-transform: uppercase; letter-spacing: .04em; color: var(--ink);
+}
+.theme-sidebar .contact {
+  flex-direction: column; gap: 4pt; margin: 0; padding-bottom: 9pt; border-bottom: .8pt solid var(--rule);
+  font-size: 8.6pt; color: var(--ink);
+}
+.theme-sidebar .contact a { color: var(--accent); overflow-wrap: anywhere; }
+.theme-sidebar .ci::before { width: 9pt; height: 9pt; }
+.theme-sidebar h2 { margin-bottom: 7pt; font-size: 13pt; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.theme-sidebar .cv-side .cv-section { margin-top: 12pt; }
+.theme-sidebar .cv-main-top .cv-section:first-child { margin-top: 0; }
+.theme-sidebar .summary, .theme-sidebar .skills { color: var(--muted); font-size: 9.3pt; }
+.theme-sidebar .skill-label { display: block; margin-bottom: 3pt; font-size: 8.5pt; font-weight: 500;
+  text-transform: uppercase; color: var(--ink); }
+/* Languages: name, level and five decorative bars (no text, invisible to parsers). */
+.theme-sidebar .languages { display: grid; gap: 6pt; }
+.theme-sidebar .languages li { display: grid; grid-template-columns: 1fr auto; align-items: end; }
+.theme-sidebar .languages .level { grid-column: 2; grid-row: 2; font-size: 7.5pt; text-transform: uppercase;
+  color: var(--muted); }
+.theme-sidebar .languages .level-bars { grid-column: 2; grid-row: 1; }
+.level-bars { display: none; }
+.theme-sidebar .level-bars { display: inline-flex; align-items: flex-end; gap: 1.5pt; height: 10pt; }
+.theme-sidebar .level-bars i { width: 7pt; background: var(--rule); border-radius: 1pt; }
+.theme-sidebar .level-bars i:nth-child(1) { height: 3pt; }
+.theme-sidebar .level-bars i:nth-child(2) { height: 5pt; }
+.theme-sidebar .level-bars i:nth-child(3) { height: 6.5pt; }
+.theme-sidebar .level-bars i:nth-child(4) { height: 8pt; }
+.theme-sidebar .level-bars i:nth-child(5) { height: 10pt; }
+.theme-sidebar .level-bars[data-level="1"] i:nth-child(-n+1),
+.theme-sidebar .level-bars[data-level="2"] i:nth-child(-n+2),
+.theme-sidebar .level-bars[data-level="3"] i:nth-child(-n+3),
+.theme-sidebar .level-bars[data-level="4"] i:nth-child(-n+4),
+.theme-sidebar .level-bars[data-level="5"] i:nth-child(-n+5) { background: color-mix(in srgb, var(--accent) 65%, #8bc34a); }
+/* Full-width sections: condensed uppercase title with a bar above. */
+.theme-sidebar .cv-body > .cv-section { margin-top: 16pt; }
+.theme-sidebar .cv-body h2 {
+  position: relative; padding-top: 7pt; font-size: 15pt; font-weight: 400; text-transform: uppercase;
+  letter-spacing: .02em; font-stretch: condensed; font-family: "Oswald", "Bebas Neue", "Arial Narrow", var(--font);
+}
+.theme-sidebar .cv-body h2::before {
+  content: ""; position: absolute; top: 0; left: 0; width: 22pt; height: 2.5pt; background: #c9cfd6;
+}
+.theme-sidebar .entry { display: flex; flex-direction: column; padding: 10pt 0 12pt 22pt; margin: 0;
+  border-bottom: .8pt solid var(--rule); }
+.theme-sidebar .entry:last-child { border-bottom: 0; }
+.theme-sidebar .entry-sub { order: -1; margin: 0 0 6pt; font-size: 12pt; font-weight: 500; color: var(--ink); }
+.theme-sidebar .entry-sub .loc { font-size: 9pt; }
+.theme-sidebar .entry-head { flex-direction: column; align-items: flex-start; gap: 1pt; }
+.theme-sidebar .entry-title { position: relative; font-size: 11pt; font-weight: 500; }
+.theme-sidebar .entry-title::before {
+  content: ""; position: absolute; left: -22pt; top: .65em; width: 14pt; height: .8pt; background: #b8c0c9;
+}
+.theme-sidebar .when { font-size: 8.6pt; }
+.theme-sidebar .dates { color: var(--ink); font-weight: 700; }
+.theme-sidebar .dur-sep, .theme-sidebar .lvl-sep { display: none; }
+.theme-sidebar .duration::before { content: " ("; }
+.theme-sidebar .duration::after { content: ")"; }
+.theme-sidebar .bullets { margin-top: 7pt; padding-left: 0; list-style: none; color: var(--muted); font-size: 9.2pt; }
+.theme-sidebar .bullets li { margin-bottom: 4pt; padding-left: 0; }
+.theme-sidebar .entry-tech { margin-top: 6pt; color: var(--muted); }
+.theme-sidebar .tech-label { display: block; margin-bottom: 2pt; font-size: 8pt; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .03em; color: var(--ink); }
+.theme-sidebar .entry-tech .sep, .theme-sidebar .skills .sep { color: #b8c0c9; }
+
 /* ---------- screen helpers ---------- */
 .print-bar {
   position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center;
@@ -211,6 +295,7 @@ a { color: inherit; text-decoration: none; }
   .theme-compact .cv-header { flex-direction: column; align-items: flex-start; }
   .theme-compact .contact { align-items: flex-start; text-align: left; }
   .theme-compact .ci { flex-direction: row; }
+  .theme-sidebar .cv-top { grid-template-columns: 1fr; }
   .cv-header.has-photo, .theme-compact .cv-header.has-photo { grid-template-columns: auto 1fr; }
   .has-photo .contact, .theme-compact .has-photo .contact { grid-column: 1 / -1; }
   .cv-photo { width: 22mm; height: 22mm; }

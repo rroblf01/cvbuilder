@@ -952,7 +952,7 @@ class DurationTests(TestCase):
         cv = await CV.objects.acreate(owner=user, title="CV", data=data)
         await self.async_client.aforce_login(user)
         response = await self.async_client.get(reverse("cvs:preview", args=[cv.pk]))
-        self.assertContains(response, '<span class="duration"> · 1 año y 9 meses</span>')
+        self.assertContains(response, '<span class="duration"><span class="dur-sep"> · </span>1 año y 9 meses</span>')
         response = await self.async_client.get(reverse("cvs:text", args=[cv.pk]))
         self.assertIn("(jun. 2020 – feb. 2022, 1 año y 9 meses)", response.content.decode())
 
@@ -1268,3 +1268,41 @@ class ReviewRegressionTests(TestCase):
             ip["value"] = "10.0.0.7"
             response = await self.async_client.post(url, {"username": "ana", "password": "clave-segura-123"})
             self.assertEqual(response.status_code, 302)  # the real user can still log in
+
+
+class SidebarThemeTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ana", password="clave-segura-123")
+        data = initial_data("chronological")
+        data["design"] = {"theme": "sidebar", "accent": "teal"}
+        data["personal"].update(
+            full_name="Ana Pérez", email="ana@example.com", links=[{"label": "", "url": "https://linkedin.com/in/ana"}]
+        )
+        sections = {s["type"]: s for s in data["sections"]}
+        sections["summary"]["text"] = "Desarrolladora backend con Python."
+        sections["experience"]["items"][0].update(role="Dev", organization="Acme", start="2020-01", end="2021-01")
+        sections["languages"]["items"][0].update(language="Inglés", level="C1")
+        self.cv = CV.objects.create(owner=self.user, title="CV", data=data)
+
+    async def test_layout_and_reading_order(self):
+        await self.async_client.aforce_login(self.user)
+        html = (await self.async_client.get(reverse("cvs:preview", args=[self.cv.pk]))).content.decode()
+        self.assertIn("theme-sidebar", html)
+        side = html[html.index('<aside class="cv-side">') : html.index("</aside>")]
+        self.assertIn("Ana Pérez", side)
+        self.assertIn("Inglés", side)  # languages go to the side column
+        self.assertIn('data-level="4"', side)
+        top = html[html.index('<div class="cv-main-top">') : html.index('<div class="cv-body">')]
+        self.assertIn("Desarrolladora backend", top)
+        body = html[html.index('<div class="cv-body">') :]
+        self.assertIn("Acme", body)
+        # Reading order for parsers: side column, then summary, then experience.
+        self.assertLess(html.index("Ana Pérez"), html.index("Desarrolladora backend"))
+        self.assertLess(html.index("Desarrolladora backend"), html.index("Acme"))
+
+    def test_level_score(self):
+        from .templatetags.cv_tags import level_score
+
+        self.assertEqual(
+            [level_score(v) for v in ("C2", "Nativo", "B2", "Intermedio", "A1", "", "xyz")], [5, 5, 3, 3, 1, 0, 0]
+        )

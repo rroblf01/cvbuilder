@@ -24,102 +24,86 @@
         <span>CV de {{ data.personal.full_name|default:"—" }}</span>
         <button type="button" id="print-btn">Descargar PDF</button>
       {% else %}
-        <span>Una columna con texto real: legible por personas y por ATS. Usa «Guardar como PDF» al imprimir.</span>
+        <span>Texto real, legible por personas y por ATS. Usa «Guardar como PDF» al imprimir.</span>
         <button type="button" id="print-btn">Imprimir / PDF</button>
       {% endif %}
     </div>
+    {% design_theme data as theme %}
     <article class="cv {% design_classes data %}">
-      <header class="cv-header{% if photo_url %} has-photo{% endif %}">
-        {% if photo_url %}
-          <img class="cv-photo"
-               src="{{ photo_url }}"
-               alt="Foto de {{ data.personal.full_name }}"
-               width="120"
-               height="120">
-        {% endif %}
-        <div class="cv-identity">
-          <h1>{{ data.personal.full_name|default:"Tu nombre" }}</h1>
-          {% if data.personal.headline %}<p class="headline">{{ data.personal.headline }}</p>{% endif %}
-        </div>
-        <ul class="contact">
-          {% if data.personal.email %}<li class="ci ci-email"><a href="mailto:{{ data.personal.email }}">{{ data.personal.email }}</a></li>{% endif %}
-          {% if data.personal.phone %}<li class="ci ci-phone">{{ data.personal.phone }}</li>{% endif %}
-          {% if data.personal.location %}<li class="ci ci-location">{{ data.personal.location }}</li>{% endif %}
-          {% for link in data.personal.links %}{% if link.url %}<li class="ci ci-link"><a href="{{ link.url }}">{{ link.url|cut:"https://"|cut:"http://"|cut:"www." }}</a></li>{% endif %}{% endfor %}
-        </ul>
-      </header>
-      <div class="cv-body">
-        {% for section in data.sections %}
-          {% if not section.hidden and section|has_content %}
-            <section class="cv-section section-{{ section.type }}" id="s-{{ section.id }}">
-              <h2><span>{{ section.title }}</span></h2>
-              {% if section.type == "summary" %}
-                <div class="summary">{% for paragraph in section.text|as_lines %}<p>{{ paragraph }}</p>{% endfor %}</div>
-              {% elif section.type == "skills" %}
-                <div class="skills">
-                  {% for item in section.items %}
-                    {% if item.keywords %}
-                      {# djlint:off #}
-              <p class="skill-group">{% if item.name %}<strong class="skill-label">{{ item.name }}:</strong> {% endif %}<span class="tags">{% for kw in item.keywords|as_keywords %}<span class="tag">{{ kw }}</span>{% if not forloop.last %}<span class="sep">, </span>{% endif %}{% endfor %}</span></p>
-                      {# djlint:on #}
-                    {% endif %}
-                  {% endfor %}
-                </div>
-              {% elif section.type == "languages" %}
-                <ul class="languages">
-                  {% for item in section.items %}
-                    {% if item.language %}
-                      {# djlint:off #}
-              <li><strong>{{ item.language }}</strong>{% if item.level %}<span class="level"> · {{ item.level }}</span>{% endif %}</li>
-                      {# djlint:on #}
-                    {% endif %}
-                  {% endfor %}
-                </ul>
-              {% else %}
-                <div class="entries">
-                  {% for item in section.items %}
-                    {% item_heading section.type item as heading %}
-                    {% date_range item lang as dates %}
-                    {% if section.type == "experience" or section.type == "education" or section.type == "projects" %}
-                      {% duration item lang as length %}
-                    {% endif %}
-                    {% if heading.0 or heading.1 or dates or item.bullets %}
-                      <div class="entry">
-                        <div class="entry-head">
-                          {# djlint:off #}
-                <h3 class="entry-title">{{ heading.0|default:heading.1 }}</h3>
-                          {# djlint:on #}
-                          {# djlint:off #}
-                {% if dates %}<span class="when"><span class="dates">{{ dates }}</span>{% if length %}<span class="duration"> · {{ length }}</span>{% endif %}</span>{% endif %}
-                          {# djlint:on #}
-                        </div>
-                        {% if heading.0 and heading.1 or item.location %}
-                          {# djlint:off #}
-                <p class="entry-sub">{% if heading.0 and heading.1 %}<span class="org">{{ heading.1 }}</span>{% endif %}{% if heading.0 and heading.1 and item.location %}<span class="dot"> · </span>{% endif %}{% if item.location %}<span class="loc">{{ item.location }}</span>{% endif %}</p>
-                          {# djlint:on #}
-                        {% endif %}
-                        {% if item.url %}<p class="entry-link"><a href="{{ item.url }}">{{ item.url|cut:"https://"|cut:"http://" }}</a></p>{% endif %}
-                        {% with bullets=item.bullets|as_lines %}
-                          {% if bullets %}
-                            <ul class="bullets">{% for b in bullets %}<li>{{ b }}</li>{% endfor %}</ul>
-                          {% endif %}
-                        {% endwith %}
-                        {% with techs=item.technologies|as_keywords %}
-                          {% if techs %}
-                            {# djlint:off #}
-                <p class="entry-tech"><strong class="tech-label">{% if lang == "en" %}Technologies{% else %}Tecnologías{% endif %}:</strong> <span class="tags">{% for t in techs %}<span class="tag">{{ t }}</span>{% if not forloop.last %}<span class="sep">, </span>{% endif %}{% endfor %}</span></p>
-                            {# djlint:on #}
-                          {% endif %}
-                        {% endwith %}
-                      </div>
-                    {% endif %}
-                  {% endfor %}
-                </div>
+      {% if theme == "sidebar" %}
+        {% sidebar_layout data.sections as layout %}
+        <div class="cv-top">
+          <aside class="cv-side">
+            <header class="cv-header{% if photo_url %} has-photo{% endif %}">
+              {% if photo_url %}
+                <img class="cv-photo"
+                     src="{{ photo_url }}"
+                     alt="Foto de {{ data.personal.full_name }}"
+                     width="120"
+                     height="120">
               {% endif %}
-            </section>
+              <div class="cv-identity">
+                <h1>{{ data.personal.full_name|default:"Tu nombre" }}</h1>
+                {% if data.personal.headline %}<p class="headline">{{ data.personal.headline }}</p>{% endif %}
+              </div>
+              {% if data.personal.email or data.personal.phone or data.personal.location %}
+                <p class="side-label">{% if lang == "en" %}Contact{% else %}Contacto{% endif %}</p>
+                <ul class="contact">
+                  {% if data.personal.email %}<li class="ci ci-email"><a href="mailto:{{ data.personal.email }}">{{ data.personal.email }}</a></li>{% endif %}
+                  {% if data.personal.phone %}<li class="ci ci-phone">{{ data.personal.phone }}</li>{% endif %}
+                  {% if data.personal.location %}<li class="ci ci-location">{{ data.personal.location }}</li>{% endif %}
+                </ul>
+              {% endif %}
+              {% if data.personal.links %}
+                <p class="side-label">{% if lang == "en" %}Links{% else %}Enlaces{% endif %}</p>
+                <ul class="contact">
+                  {% for link in data.personal.links %}{% if link.url %}<li class="ci ci-link"><a href="{{ link.url }}">{{ link.url|cut:"https://"|cut:"http://"|cut:"www." }}</a></li>{% endif %}{% endfor %}
+                </ul>
+              {% endif %}
+            </header>
+            {% for section in layout.side %}
+              {% include "cvs/_section.html" %}
+            {% endfor %}
+          </aside>
+          <div class="cv-main-top">
+            {% for section in layout.top %}
+              {% include "cvs/_section.html" %}
+            {% endfor %}
+          </div>
+        </div>
+        <div class="cv-body">
+          {% for section in layout.rest %}
+            {% include "cvs/_section.html" %}
+          {% endfor %}
+        </div>
+      {% else %}
+        <header class="cv-header{% if photo_url %} has-photo{% endif %}">
+          {% if photo_url %}
+            <img class="cv-photo"
+                 src="{{ photo_url }}"
+                 alt="Foto de {{ data.personal.full_name }}"
+                 width="120"
+                 height="120">
           {% endif %}
-        {% endfor %}
-      </div>
+          <div class="cv-identity">
+            <h1>{{ data.personal.full_name|default:"Tu nombre" }}</h1>
+            {% if data.personal.headline %}<p class="headline">{{ data.personal.headline }}</p>{% endif %}
+          </div>
+          <ul class="contact">
+            {% if data.personal.email %}<li class="ci ci-email"><a href="mailto:{{ data.personal.email }}">{{ data.personal.email }}</a></li>{% endif %}
+            {% if data.personal.phone %}<li class="ci ci-phone">{{ data.personal.phone }}</li>{% endif %}
+            {% if data.personal.location %}<li class="ci ci-location">{{ data.personal.location }}</li>{% endif %}
+            {% for link in data.personal.links %}{% if link.url %}<li class="ci ci-link"><a href="{{ link.url }}">{{ link.url|cut:"https://"|cut:"http://"|cut:"www." }}</a></li>{% endif %}{% endfor %}
+          </ul>
+        </header>
+        <div class="cv-body">
+          {% for section in data.sections %}
+            {% if not section.hidden and section|has_content %}
+              {% include "cvs/_section.html" %}
+            {% endif %}
+          {% endfor %}
+        </div>
+      {% endif %}
     </article>
     <script src="{% static 'js/preview.js' %}"></script>
   </body>
