@@ -11,7 +11,10 @@
 </head>
 <body>
   <div class="print-bar no-print{% if public %} public{% endif %}">
-    {% if public %}
+    {% if previous_label %}
+      <span>Versión anterior (guardada el {{ previous_label }}). Puedes restaurarla desde el editor.</span>
+      <button type="button" id="print-btn">Imprimir / PDF</button>
+    {% elif public %}
       <span>CV de {{ data.personal.full_name|default:"—" }}</span>
       <button type="button" id="print-btn">Descargar PDF</button>
     {% else %}

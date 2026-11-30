@@ -14,7 +14,7 @@
     {% block topbar %}{% endblock %}
     {% if user.is_authenticated %}
       <div class="topbar-user">
-        <span class="muted">{{ user.get_username }}</span>
+        <a class="btn btn-ghost btn-sm" href="{% url 'accounts:account' %}" title="Mi cuenta">{{ user.get_username }}</a>
         <form method="post" action="{% url 'accounts:logout' %}">
           {% csrf_token %}
           <button class="btn btn-ghost btn-sm" type="submit">Salir</button>

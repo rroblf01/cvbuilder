@@ -146,6 +146,9 @@ RULES = [
     Rule("photo", "POST", re.compile(r"^/\d+/foto/(subir|quitar)/$"), "user", 30, 60 * 60),
     Rule("share", "POST", re.compile(r"^/\d+/compartir/$"), "user", 30, 60 * 60),
     Rule("public", "GET", re.compile(r"^/preview/"), "ip", 120, 60),
+    Rule("version", "POST", re.compile(r"^/\d+/version/"), "user", 60, 60 * 60),
+    Rule("account-delete", "POST", re.compile(r"^/cuenta/borrar/$"), "user", 5, 15 * 60),
+    Rule("account-export", "GET", re.compile(r"^/cuenta/exportar/$"), "user", 10, 60 * 60),
 ]
 
 

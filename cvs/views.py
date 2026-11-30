@@ -1,5 +1,6 @@
 import asyncio
 import copy
+from datetime import timedelta
 import functools
 import json
 import logging
@@ -11,7 +12,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError
-from django.db.models import F
+from django.db.models import F, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import aget_object_or_404, redirect
 from django.urls import reverse
@@ -59,6 +60,16 @@ def json_errors(view):
 def _photo_url(cv: CV) -> str:
     # The version busts browser caches after a change.
     return f"{reverse('cvs:photo', args=[cv.pk])}?v={cv.updated_at.timestamp():.0f}" if cv.has_photo else ""
+
+
+VERSION_SESSION_GAP = timedelta(minutes=30)
+
+
+def _previous_info(saved_at) -> dict | None:
+    if not saved_at:
+        return None
+    return {"saved_at": saved_at.isoformat(),
+            "label": timezone.localtime(saved_at).strftime("%d/%m/%Y %H:%M")}
 
 
 def _too_big(data: dict) -> bool:
@@ -174,6 +185,7 @@ async def cv_edit(request, pk: int):
         "initial": {"id": cv.pk, "title": cv.title, "language": cv.language, "version": cv.version,
                     "data": cv.data, "review": checks.review(cv.data, cv.language),
                     "photo_url": _photo_url(cv),
+                    "previous": _previous_info(cv.previous_saved_at) if cv.previous_data else None,
                     "share": {"public": cv.is_public, "slug": cv.public_slug or _suggest_slug(cv),
                               "url": _public_url(request, cv) if cv.is_public else "",
                               "base": request.build_absolute_uri(reverse("public_preview", args=["x"]))[:-2]}},
@@ -204,16 +216,25 @@ async def cv_save(request, pk: int):
     title = str(body.get("title") or "").strip()[:120] or "CV sin título"
     language = body.get("language") if body.get("language") in ("es", "en") else "es"
 
-    updated = await CV.objects.filter(pk=pk, owner=user, version=version).aupdate(
-        data=data, title=title, language=language, version=F("version") + 1, updated_at=timezone.now())
+    now = timezone.now()
+    fields = {"data": data, "title": title, "language": language, "version": F("version") + 1, "updated_at": now}
+    current = CV.objects.filter(pk=pk, owner=user, version=version)
+    # Version history: the first save after a pause keeps the previous content (copied inside the UPDATE).
+    cutoff = now - VERSION_SESSION_GAP
+    snapshot = await current.filter(Q(previous_saved_at__isnull=True) | Q(previous_saved_at__lt=cutoff)).aupdate(
+        previous_data=F("data"), previous_saved_at=now, **fields)
+    updated = snapshot or await current.aupdate(**fields)
     if not updated:
         if not await CV.objects.filter(pk=pk, owner=user).aexists():
             raise Http404
         return JsonResponse({"error": "conflict",
                              "detail": "Este CV se ha modificado en otra pestaña. Recarga para ver la última versión."},
                             status=409)
-    return JsonResponse({"version": version + 1, "saved_at": timezone.localtime().strftime("%H:%M:%S"),
-                         "review": checks.review(data, language)})
+    response = {"version": version + 1, "saved_at": timezone.localtime().strftime("%H:%M:%S"),
+                "review": checks.review(data, language)}
+    if snapshot:
+        response["previous"] = _previous_info(now)
+    return JsonResponse(response)
 
 
 @login_required
@@ -467,3 +488,41 @@ async def ai_fix(request, pk: int):
         return JsonResponse({"error": "timeout", "detail": "La IA ha tardado demasiado. Inténtalo de nuevo."},
                             status=504)
     return JsonResponse(proposal.as_dict())
+
+
+@login_required
+@require_POST
+@json_errors
+async def cv_version_save(request, pk: int):
+    """Keep the current content as the previous version (before big changes such as applying many fixes)."""
+    cv = await _get_cv(request, pk)
+    now = timezone.now()
+    await CV.objects.filter(pk=cv.pk).aupdate(previous_data=F("data"), previous_saved_at=now)
+    return JsonResponse({"previous": _previous_info(now)})
+
+
+@login_required
+@require_POST
+@json_errors
+async def cv_version_restore(request, pk: int):
+    """Swap current and previous content, so a restore can be undone the same way."""
+    cv = await _get_cv(request, pk)
+    swapped = await CV.objects.filter(pk=cv.pk, previous_data__isnull=False).aupdate(
+        data=F("previous_data"), previous_data=F("data"), previous_saved_at=timezone.now(),
+        version=F("version") + 1, updated_at=timezone.now())
+    if not swapped:
+        return JsonResponse({"error": "no_version", "detail": "No hay ninguna versión anterior guardada."}, status=400)
+    return JsonResponse({"ok": True})
+
+
+@login_required
+@require_GET
+async def cv_version_preview(request, pk: int):
+    cv = await _get_cv(request, pk)
+    if not cv.previous_data:
+        raise Http404
+    data = cv.previous_data
+    show = cv.has_photo and data.get("personal", {}).get("show_photo", True)
+    return await arender(request, "cvs/preview.html", {
+        "cv": cv, "data": data, "lang": cv.language, "photo_url": _photo_url(cv) if show else "",
+        "previous_label": _previous_info(cv.previous_saved_at)["label"] if cv.previous_saved_at else ""})

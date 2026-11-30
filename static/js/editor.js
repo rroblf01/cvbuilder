@@ -29,6 +29,7 @@
   const statusEl = document.getElementById("save-status");
   let lastReview = initial.review;
   let photoUrl = initial.photo_url || "";
+  let previousVersion = initial.previous || null;
 
   const uid = () => Math.random().toString(16).slice(2, 14);
 
@@ -71,6 +72,7 @@
       .then((res) => {
         state.version = res.version;
         retryDelay = 2000;
+        if (res.previous) setPreviousVersion(res.previous);
         setStatus(dirty ? "Cambios sin guardar…" : `Guardado ${res.saved_at}`, dirty ? "pending" : "ok");
         renderReview(res.review);
         refreshPreview();
@@ -646,8 +648,17 @@
         } }, "Cerrar")),
       proposal.note ? h("p", { class: "proposal-note" }, proposal.note) : null,
       proposal.changes.map(changeCard),
-      pending.length > 1 ? h("button", { type: "button", class: "btn btn-sm", onclick: () => {
+      pending.length > 1 ? h("button", { type: "button", class: "btn btn-sm", onclick: async (event) => {
         // Same as pressing "Aplicar" on each pending change, with the text as currently edited.
+        // The current version is kept first, so the whole batch can be undone from "Versión anterior".
+        setBusy(event.currentTarget, true, "Aplicando…");
+        try {
+          await checkpoint();
+        } catch (err) {
+          setBusy(event.currentTarget, false);
+          window.alert(err.message);
+          return;
+        }
         for (const change of pending) {
           const ok = applyChange(change, change.editable && change.op !== "remove"
             ? (change.edited ?? change.after).trim() : change.after);
@@ -978,8 +989,42 @@
     });
   }
 
+  // ---------------------------------------------------------------- version history (1 previous version)
+  function setPreviousVersion(info) {
+    previousVersion = info;
+    const button = document.getElementById("version-btn");
+    button.disabled = !info;
+    button.title = info ? `Versión anterior del ${info.label}` : "Todavía no hay versión anterior";
+    document.getElementById("version-info").textContent = info
+      ? `Versión anterior guardada el ${info.label}.` : "Todavía no hay ninguna versión anterior.";
+    document.getElementById("version-view").hidden = !info;
+    document.getElementById("version-restore").disabled = !info;
+  }
+
+  /** Keep the current (saved) content as the previous version, before applying several changes at once. */
+  async function checkpoint() {
+    await flush();
+    const res = await postJSON(urls.versionSave, {});
+    setPreviousVersion(res.previous);
+  }
+
+  document.getElementById("version-restore").addEventListener("click", async (event) => {
+    if (!window.confirm("¿Restaurar la versión anterior? La versión actual pasará a ser la anterior.")) return;
+    const button = event.currentTarget;
+    setBusy(button, true, "Restaurando…");
+    try {
+      await flush();
+      await postJSON(urls.versionRestore, {});
+      window.location.reload();
+    } catch (err) {
+      setBusy(button, false);
+      document.getElementById("version-info").textContent = err.message;
+    }
+  });
+
   // ---------------------------------------------------------------- start
   renderEditor();
   renderReview(lastReview);
   renderDesign();
+  setPreviousVersion(previousVersion);
 })();

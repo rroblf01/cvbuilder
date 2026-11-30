@@ -12,6 +12,7 @@
       <option value="en">English</option>
     </select>
     <span id="save-status" class="save-status" role="status" aria-live="polite">Guardado</span>
+    <button type="button" class="btn btn-ghost btn-sm" id="version-btn" data-open-dialog="version-dialog">Versión anterior</button>
   </div>
 {% endblock %}
 {% block content %}
@@ -19,6 +20,22 @@
   <span id="conflict-text">Este CV se ha modificado en otra pestaña. Tus últimos cambios no se han guardado.</span>
   <button class="btn btn-sm" type="button" id="reload-btn">Recargar</button>
 </div>
+
+<dialog id="version-dialog" class="dialog">
+  <div class="stack">
+    <h2>Versión anterior</h2>
+    <p class="muted small">Guardamos una versión anterior de tu CV: al volver a editarlo tras 30 minutos sin cambios
+      y justo antes de aplicar varios cambios de golpe (por ejemplo, al adaptarlo a una oferta).</p>
+    <p id="version-info"></p>
+    <p class="muted small">Restaurar intercambia la versión actual y la anterior: si te arrepientes, puedes volver a
+      restaurar.</p>
+    <div class="dialog-actions">
+      <button class="btn btn-ghost" type="button" data-close-dialog>Cerrar</button>
+      <a class="btn" id="version-view" target="_blank" rel="noopener" href="{% url 'cvs:version_preview' cv.pk %}">Ver</a>
+      <button class="btn btn-primary" type="button" id="version-restore">Restaurar</button>
+    </div>
+  </div>
+</dialog>
 
 <section class="editor-pane" aria-label="Editor">
   <div id="editor"></div>
@@ -114,6 +131,8 @@
      data-photo-upload="{% url 'cvs:photo_upload' cv.pk %}"
      data-photo-delete="{% url 'cvs:photo_delete' cv.pk %}"
      data-share="{% url 'cvs:share' cv.pk %}"
-     data-ai-fix="{% url 'cvs:ai_fix' cv.pk %}"></div>
+     data-ai-fix="{% url 'cvs:ai_fix' cv.pk %}"
+     data-version-save="{% url 'cvs:version_save' cv.pk %}"
+     data-version-restore="{% url 'cvs:version_restore' cv.pk %}"></div>
 {% endblock %}
 {% block scripts %}<script src="{% static 'js/editor.js' %}"></script>{% endblock %}

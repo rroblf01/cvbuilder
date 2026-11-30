@@ -915,3 +915,94 @@ class TechnologiesTests(TestCase):
         data, _ = await importer.import_pdf(make_pdf(lines))
         job = next(s for s in data["sections"] if s["type"] == "experience")["items"][0]
         self.assertEqual(job["technologies"], "Python, Redis, Docker")
+
+
+class AccountTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ana", email="ana@example.com", password="clave-segura-123")
+        self.other = User.objects.create_user("luis", password="clave-segura-123")
+        self.cv = CV.build(self.user, "Mi CV", "chronological")
+        self.cv.photo, self.cv.photo_type = b"\x89PNG\r\n\x1a\nfake", "image/png"
+        self.cv.save()
+        CV.build(self.other, "Ajeno", "chronological").save()
+
+    async def test_export_contains_only_own_data(self):
+        await self.async_client.aforce_login(self.user)
+        response = await self.async_client.get(reverse("accounts:export"))
+        self.assertIn("attachment", response["Content-Disposition"])
+        payload = json.loads(response.content)
+        self.assertEqual(payload["account"]["email"], "ana@example.com")
+        self.assertEqual([c["title"] for c in payload["cvs"]], ["Mi CV"])
+        self.assertEqual(payload["cvs"][0]["photo"]["content_type"], "image/png")
+
+    async def test_delete_requires_password_and_confirmation(self):
+        await self.async_client.aforce_login(self.user)
+        url = reverse("accounts:delete")
+        await self.async_client.post(url, {"password": "mal", "confirm": "BORRAR"})
+        await self.async_client.post(url, {"password": "clave-segura-123", "confirm": "no"})
+        self.assertTrue(await User.objects.filter(pk=self.user.pk).aexists())
+        response = await self.async_client.post(url, {"password": "clave-segura-123", "confirm": "borrar"})
+        self.assertRedirects(response, reverse("accounts:login"), fetch_redirect_response=False)
+        self.assertFalse(await User.objects.filter(pk=self.user.pk).aexists())
+        self.assertFalse(await CV.objects.filter(title="Mi CV").aexists())
+        self.assertTrue(await CV.objects.filter(title="Ajeno").aexists())
+
+    async def test_account_page(self):
+        await self.async_client.aforce_login(self.user)
+        response = await self.async_client.get(reverse("accounts:account"))
+        self.assertContains(response, "Borrar mi cuenta")
+
+
+class VersionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ana", password="clave-segura-123")
+        self.cv = CV.build(self.user, "Mi CV", "chronological")
+        self.cv.data["personal"]["full_name"] = "Original"
+        self.cv.save()
+
+    async def save_name(self, name):
+        cv = await CV.objects.aget(pk=self.cv.pk)
+        data = cv.data
+        data["personal"]["full_name"] = name
+        return await self.async_client.post(reverse("cvs:save", args=[cv.pk]),
+                                            json.dumps({"version": cv.version, "data": data}),
+                                            content_type="application/json")
+
+    async def test_first_save_of_a_session_keeps_previous_version(self):
+        await self.async_client.aforce_login(self.user)
+        first = (await self.save_name("Primera")).json()
+        self.assertIn("previous", first)
+        second = (await self.save_name("Segunda")).json()
+        self.assertNotIn("previous", second)  # same session: the snapshot is not overwritten
+        cv = await CV.objects.aget(pk=self.cv.pk)
+        self.assertEqual(cv.previous_data["personal"]["full_name"], "Original")
+
+        # After a pause, the next save snapshots again.
+        from datetime import timedelta
+
+        from django.utils import timezone
+        await CV.objects.filter(pk=cv.pk).aupdate(previous_saved_at=timezone.now() - timedelta(hours=1))
+        await self.save_name("Tercera")
+        cv = await CV.objects.aget(pk=self.cv.pk)
+        self.assertEqual(cv.previous_data["personal"]["full_name"], "Segunda")
+
+    async def test_checkpoint_restore_and_undo(self):
+        await self.async_client.aforce_login(self.user)
+        await self.async_client.post(reverse("cvs:version_save", args=[self.cv.pk]))
+        await CV.objects.filter(pk=self.cv.pk).aupdate(previous_saved_at=None)
+        await self.save_name("Cambiado")  # snapshots "Original" again, then saves
+        restore = reverse("cvs:version_restore", args=[self.cv.pk])
+        await self.async_client.post(restore)
+        cv = await CV.objects.aget(pk=self.cv.pk)
+        self.assertEqual((cv.data["personal"]["full_name"], cv.previous_data["personal"]["full_name"]),
+                         ("Original", "Cambiado"))
+        await self.async_client.post(restore)  # undo the restore
+        cv = await CV.objects.aget(pk=self.cv.pk)
+        self.assertEqual(cv.data["personal"]["full_name"], "Cambiado")
+        response = await self.async_client.get(reverse("cvs:version_preview", args=[cv.pk]))
+        self.assertContains(response, "Versión anterior")
+
+    async def test_restore_without_version(self):
+        await self.async_client.aforce_login(self.user)
+        response = await self.async_client.post(reverse("cvs:version_restore", args=[self.cv.pk]))
+        self.assertEqual(response.status_code, 400)
