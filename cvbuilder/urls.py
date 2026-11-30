@@ -6,6 +6,7 @@ from django.urls import include, path, re_path
 from cvbuilder import errors
 from cvs import views as cv_views
 
+
 async def favicon(request):
     # Resolved per request: with hashed static names the manifest only exists after collectstatic.
     return HttpResponseRedirect(static("img/favicon.jpg"))

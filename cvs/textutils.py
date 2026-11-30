@@ -4,7 +4,7 @@ import unicodedata
 NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?\s*%?|\b(?:x\d+|\d+x)\b", re.IGNORECASE)
 WORD_RE = re.compile(r"[\wÀ-ÿ+#.]+", re.UNICODE)
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F000-\U0001F2FF★☆●◆■►▶✓✔✗✘]")
+EMOJI_RE = re.compile("[\U0001f300-\U0001faff\U00002600-\U000027bf\U0001f000-\U0001f2ff★☆●◆■►▶✓✔✗✘]")
 
 
 def fold(text: str) -> str:
@@ -61,5 +61,6 @@ def cv_plain_text(data: dict) -> str:
 def section_has_content(section: dict) -> bool:
     if (section.get("text") or "").strip():
         return True
-    return any(isinstance(v, str) and v.strip()
-               for item in section.get("items", []) for k, v in item.items() if k != "id")
+    return any(
+        isinstance(v, str) and v.strip() for item in section.get("items", []) for k, v in item.items() if k != "id"
+    )

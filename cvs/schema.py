@@ -6,7 +6,7 @@ only known fields, bounded sizes and safe URLs reach the database.
 """
 
 import re
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
@@ -91,11 +91,18 @@ class Item(Base):
 
 class Section(Base):
     id: Annotated[str, StringConstraints(max_length=32)] = Field(default_factory=new_id)
-    type: Literal[tuple(SECTION_TYPES)]  # type: ignore[valid-type]
+    type: str
     title: ShortText = ""
     hidden: bool = False
     text: LongText = ""
     items: list[Item] = Field(default_factory=list, max_length=50)
+
+    @field_validator("type")
+    @classmethod
+    def _known_type(cls, value: str) -> str:
+        if value not in SECTION_TYPES:
+            raise ValueError(f"unknown section type {value!r}")
+        return value
 
 
 class Target(Base):
@@ -104,8 +111,22 @@ class Target(Base):
 
 
 class Design(Base):
-    theme: Literal[tuple(THEMES)] = "modern"  # type: ignore[valid-type]
-    accent: Literal[tuple(ACCENTS)] = "blue"  # type: ignore[valid-type]
+    theme: str = "modern"
+    accent: str = "blue"
+
+    @field_validator("theme")
+    @classmethod
+    def _known_theme(cls, value: str) -> str:
+        if value not in THEMES:
+            raise ValueError(f"unknown theme {value!r}")
+        return value
+
+    @field_validator("accent")
+    @classmethod
+    def _known_accent(cls, value: str) -> str:
+        if value not in ACCENTS:
+            raise ValueError(f"unknown accent {value!r}")
+        return value
 
 
 class CVData(Base):
@@ -122,6 +143,7 @@ class CVData(Base):
             return []
         unique = list(dict.fromkeys(v for v in value if isinstance(v, str) and len(v) <= 80))
         return unique[-200:]
+
     design: Design = Field(default_factory=Design)
 
 
@@ -133,14 +155,15 @@ MAX_ITEMS_TOTAL = 200
 MAX_SKILLS_TOTAL = 300
 
 
-def _check_totals(cv: "CVData") -> "CVData":
+def _check_totals(cv: CVData) -> CVData:
     """Whole-CV limits (per-field limits alone would still allow pathological CVs)."""
     from .textutils import split_keywords
 
     if sum(len(s.items) for s in cv.sections) > MAX_ITEMS_TOTAL:
         raise LimitError(f"El CV no puede tener más de {MAX_ITEMS_TOTAL} entradas.")
-    skills = sum(len(split_keywords(i.keywords)) + len(split_keywords(i.technologies))
-                 for s in cv.sections for i in s.items)
+    skills = sum(
+        len(split_keywords(i.keywords)) + len(split_keywords(i.technologies)) for s in cv.sections for i in s.items
+    )
     if skills > MAX_SKILLS_TOTAL:
         raise LimitError(f"El CV no puede tener más de {MAX_SKILLS_TOTAL} habilidades y tecnologías.")
     return cv

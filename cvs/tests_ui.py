@@ -7,6 +7,7 @@ package or driver is needed. They are skipped when Firefox is not installed
 or when CV_SKIP_UI_TESTS=1.
 """
 
+import contextlib
 import json
 import os
 import shutil
@@ -45,7 +46,9 @@ class Marionette:
             prefs.write('user_pref("datareporting.policy.dataSubmissionEnabled", false);\n')
         self.process = subprocess.Popen(
             [binary, "--headless", "--marionette", "--no-remote", "--profile", self.profile],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         self.sock = self._connect()
         self.buffer = b""
         self.message_id = 0
@@ -115,10 +118,8 @@ class Marionette:
         self.command("WebDriver:AddCookie", {"cookie": {"name": name, "value": value, "path": "/"}})
 
     def close(self):
-        try:
+        with contextlib.suppress(Exception):
             self.command("WebDriver:DeleteSession")
-        except Exception:
-            pass
         self.process.terminate()
         try:
             self.process.wait(10)
@@ -151,6 +152,7 @@ class EditorUITests(StaticLiveServerTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        assert FIREFOX is not None  # the class is skipped otherwise
         cls.browser = Marionette(FIREFOX)
 
     @classmethod
@@ -202,8 +204,9 @@ class EditorUITests(StaticLiveServerTestCase):
         self.wait_db(cv, lambda c: c.data["personal"]["full_name"] == "Laura Martín")
         b.go(b.js("return location.href"))
         b.wait("document.querySelector('#sec-personal input[autocomplete=name]')")
-        self.assertEqual(b.js("return document.querySelector('#sec-personal input[autocomplete=name]').value"),
-                         "Laura Martín")
+        self.assertEqual(
+            b.js("return document.querySelector('#sec-personal input[autocomplete=name]').value"), "Laura Martín"
+        )
 
     def test_fix_proposal_edit_and_apply(self):
         data = initial_data("chronological")
@@ -212,28 +215,38 @@ class EditorUITests(StaticLiveServerTestCase):
         self.login()
         self.open_editor(cv)
         b = self.browser
-        b.wait("[...document.querySelectorAll('#findings .finding')].some((li) => "
-               "li.textContent.includes('primera persona'))")
-        self.assertTrue(b.js("""
+        b.wait(
+            "[...document.querySelectorAll('#findings .finding')].some((li) => "
+            "li.textContent.includes('primera persona'))"
+        )
+        self.assertTrue(
+            b.js("""
             const li = [...document.querySelectorAll('#findings .finding')]
               .find((e) => e.textContent.includes('primera persona'));
-            li.querySelector('.btn-ai').click(); return true;"""))
+            li.querySelector('.btn-ai').click(); return true;""")
+        )
         b.wait("document.querySelector('.proposal .change textarea')")
         b.js(SET_VALUE, ".proposal .change textarea", "Desarrolladora backend especializada en pagos.")
         b.js("document.querySelector('.proposal .change .btn-primary').click()")
         self.wait_db(cv, lambda c: c.data["sections"][0]["text"] == "Desarrolladora backend especializada en pagos.")
         # The editor shows the applied text and the recommendation is gone.
-        self.assertEqual(b.js("return document.querySelector('[data-section] textarea').value"),
-                         "Desarrolladora backend especializada en pagos.")
-        b.wait("![...document.querySelectorAll('#findings .finding')].some((li) => "
-               "li.textContent.includes('primera persona'))")
+        self.assertEqual(
+            b.js("return document.querySelector('[data-section] textarea').value"),
+            "Desarrolladora backend especializada en pagos.",
+        )
+        b.wait(
+            "![...document.querySelectorAll('#findings .finding')].some((li) => "
+            "li.textContent.includes('primera persona'))"
+        )
 
     def test_offer_letter_and_tailoring_keep_previous_version(self):
         data = initial_data("chronological")
         data["personal"].update(full_name="Ana Pérez", headline="Backend Developer")
         data["sections"][3]["items"][0]["keywords"] = "Docker, Python"
-        data["target"]["offer"] = ("En Acme Fintech buscamos un/a Senior Backend Developer para el equipo de "
-                                   "pagos. Requisitos: Python, Django y AWS.")
+        data["target"]["offer"] = (
+            "En Acme Fintech buscamos un/a Senior Backend Developer para el equipo de "
+            "pagos. Requisitos: Python, Django y AWS."
+        )
         cv = CV.objects.create(owner=self.user, title="CV", data=data)
         self.login()
         self.open_editor(cv)
@@ -258,8 +271,11 @@ class EditorUITests(StaticLiveServerTestCase):
         self.login()
         self.open_editor(cv)
         b = self.browser
-        pages = b.wait("!document.getElementById('pages-indicator').hidden && "
-                       "document.getElementById('pages-indicator').textContent", 20)
+        pages = b.wait(
+            "!document.getElementById('pages-indicator').hidden && "
+            "document.getElementById('pages-indicator').textContent",
+            20,
+        )
         self.assertIn("1 página", pages)
         b.js(CLICK_TEXT, ".tab", "Diseño")
         b.js(CLICK_TEXT, ".theme-option", "Elegante")
@@ -281,8 +297,13 @@ class EditorUITests(StaticLiveServerTestCase):
     def test_stale_proposal_does_not_overwrite_newer_edits(self):
         data = initial_data("chronological")
         job = data["sections"][1]["items"][0]
-        job.update(role="Dev", organization="Acme", start="2020-01", current=True,
-                   bullets="Mantuve la web\nMigré la base de datos a PostgreSQL")
+        job.update(
+            role="Dev",
+            organization="Acme",
+            start="2020-01",
+            current=True,
+            bullets="Mantuve la web\nMigré la base de datos a PostgreSQL",
+        )
         data["target"]["offer"] = "En Acme buscamos un/a Backend Developer. Requisitos: PostgreSQL y Python."
         cv = CV.objects.create(owner=self.user, title="CV", data=data)
         self.login()
@@ -290,18 +311,22 @@ class EditorUITests(StaticLiveServerTestCase):
         b = self.browser
         b.js(CLICK_TEXT, ".tab", "Oferta")
         b.js("document.getElementById('tailor-btn').click()")
-        b.wait("[...document.querySelectorAll('#tailor-result .change')].some((c) => "
-               "c.textContent.includes('orden de logros'))")
+        b.wait(
+            "[...document.querySelectorAll('#tailor-result .change')].some((c) => "
+            "c.textContent.includes('orden de logros'))"
+        )
         # The user edits the achievements after asking for the proposal...
         b.js(f"document.querySelector('[data-item=\"{job['id']}\"]').open = true; return true;")
-        b.js(SET_VALUE, f"[data-item=\"{job['id']}\"] textarea", "Logro nuevo escrito a mano")
+        b.js(SET_VALUE, f'[data-item="{job["id"]}"] textarea', "Logro nuevo escrito a mano")
         self.wait_db(cv, lambda c: c.data["sections"][1]["items"][0]["bullets"] == "Logro nuevo escrito a mano")
         # ...so applying the old reorder must not bring the old text back.
         b.js("""const card = [...document.querySelectorAll('#tailor-result .change')]
                   .find((c) => c.textContent.includes('orden de logros'));
                 card.querySelector('.btn-primary').click(); return true;""")
-        b.wait("[...document.querySelectorAll('#tailor-result .change')].some((c) => "
-               "c.textContent.includes('ya ha cambiado'))")
+        b.wait(
+            "[...document.querySelectorAll('#tailor-result .change')].some((c) => "
+            "c.textContent.includes('ya ha cambiado'))"
+        )
         time.sleep(1.5)
         cv.refresh_from_db()
         self.assertEqual(cv.data["sections"][1]["items"][0]["bullets"], "Logro nuevo escrito a mano")

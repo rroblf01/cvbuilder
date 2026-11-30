@@ -8,9 +8,14 @@ JSON), so adding a new section type only requires describing it here.
 import uuid
 
 # Field kinds understood by the editor: text, textarea, month, checkbox, url, lines
-TECHNOLOGIES_FIELD = {"key": "technologies", "label": "Tecnologías y herramientas (separadas por comas)",
-                      "kind": "text", "maxlength": 600, "wide": True,
-                      "placeholder": "Ej. Python, Django, PostgreSQL, Docker, Jira"}
+TECHNOLOGIES_FIELD = {
+    "key": "technologies",
+    "label": "Tecnologías y herramientas (separadas por comas)",
+    "kind": "text",
+    "maxlength": 600,
+    "wide": True,
+    "placeholder": "Ej. Python, Django, PostgreSQL, Docker, Jira",
+}
 # Sections whose entries have dates (duration is shown) and a technologies list.
 DATED_TYPES = ("experience", "education", "projects")
 
@@ -22,9 +27,13 @@ ITEM_FIELDS: dict[str, list[dict]] = {
         {"key": "start", "label": "Inicio", "kind": "month"},
         {"key": "end", "label": "Fin", "kind": "month"},
         {"key": "current", "label": "Actualmente aquí", "kind": "checkbox"},
-        {"key": "bullets", "label": "Logros (uno por línea)", "kind": "lines",
-         "placeholder": "Reduje el tiempo de respuesta de la API un 40% migrando a caché Redis.\n"
-                        "Lideré un equipo de 4 personas en el lanzamiento de la app móvil."},
+        {
+            "key": "bullets",
+            "label": "Logros (uno por línea)",
+            "kind": "lines",
+            "placeholder": "Reduje el tiempo de respuesta de la API un 40% migrando a caché Redis.\n"
+            "Lideré un equipo de 4 personas en el lanzamiento de la app móvil.",
+        },
         TECHNOLOGIES_FIELD,
     ],
     "education": [
@@ -34,14 +43,22 @@ ITEM_FIELDS: dict[str, list[dict]] = {
         {"key": "start", "label": "Inicio", "kind": "month"},
         {"key": "end", "label": "Fin", "kind": "month"},
         {"key": "current", "label": "En curso", "kind": "checkbox"},
-        {"key": "bullets", "label": "Detalles (uno por línea, opcional)", "kind": "lines",
-         "placeholder": "Trabajo fin de grado: ...\nMatrícula de honor en ..."},
+        {
+            "key": "bullets",
+            "label": "Detalles (uno por línea, opcional)",
+            "kind": "lines",
+            "placeholder": "Trabajo fin de grado: ...\nMatrícula de honor en ...",
+        },
         TECHNOLOGIES_FIELD,
     ],
     "skills": [
         {"key": "name", "label": "Categoría", "kind": "text", "placeholder": "Ej. Lenguajes, Herramientas, Gestión"},
-        {"key": "keywords", "label": "Habilidades (separadas por comas)", "kind": "text",
-         "placeholder": "Python, Django, PostgreSQL, Docker"},
+        {
+            "key": "keywords",
+            "label": "Habilidades (separadas por comas)",
+            "kind": "text",
+            "placeholder": "Python, Django, PostgreSQL, Docker",
+        },
     ],
     "languages": [
         {"key": "language", "label": "Idioma", "kind": "text", "placeholder": "Ej. Inglés"},
@@ -71,22 +88,54 @@ ITEM_FIELDS: dict[str, list[dict]] = {
 }
 
 SECTION_TYPES: dict[str, dict] = {
-    "summary": {"label": "Perfil profesional", "default_title": "Perfil profesional", "kind": "text",
-                "help": "3-4 frases: quién eres, en qué eres fuerte y qué buscas. Incluye el puesto objetivo."},
-    "experience": {"label": "Experiencia", "default_title": "Experiencia profesional", "kind": "items",
-                   "help": "De más reciente a más antigua. Describe logros con cifras, no solo tareas."},
-    "education": {"label": "Formación", "default_title": "Formación", "kind": "items",
-                  "help": "Titulaciones oficiales, de más reciente a más antigua."},
-    "skills": {"label": "Habilidades", "default_title": "Habilidades", "kind": "items",
-               "help": "Agrupa por categorías y usa los mismos términos que las ofertas."},
-    "languages": {"label": "Idiomas", "default_title": "Idiomas", "kind": "items",
-                  "help": "Indica el nivel con el MCER (A1-C2) o un certificado."},
-    "projects": {"label": "Proyectos", "default_title": "Proyectos", "kind": "items",
-                 "help": "Proyectos personales, académicos o de código abierto con resultados."},
-    "certifications": {"label": "Certificaciones", "default_title": "Certificaciones y cursos", "kind": "items",
-                       "help": "Certificaciones relevantes para el puesto, con entidad y fecha."},
-    "custom": {"label": "Sección libre", "default_title": "Otros", "kind": "items",
-               "help": "Voluntariado, publicaciones, premios... Usa un título estándar."},
+    "summary": {
+        "label": "Perfil profesional",
+        "default_title": "Perfil profesional",
+        "kind": "text",
+        "help": "3-4 frases: quién eres, en qué eres fuerte y qué buscas. Incluye el puesto objetivo.",
+    },
+    "experience": {
+        "label": "Experiencia",
+        "default_title": "Experiencia profesional",
+        "kind": "items",
+        "help": "De más reciente a más antigua. Describe logros con cifras, no solo tareas.",
+    },
+    "education": {
+        "label": "Formación",
+        "default_title": "Formación",
+        "kind": "items",
+        "help": "Titulaciones oficiales, de más reciente a más antigua.",
+    },
+    "skills": {
+        "label": "Habilidades",
+        "default_title": "Habilidades",
+        "kind": "items",
+        "help": "Agrupa por categorías y usa los mismos términos que las ofertas.",
+    },
+    "languages": {
+        "label": "Idiomas",
+        "default_title": "Idiomas",
+        "kind": "items",
+        "help": "Indica el nivel con el MCER (A1-C2) o un certificado.",
+    },
+    "projects": {
+        "label": "Proyectos",
+        "default_title": "Proyectos",
+        "kind": "items",
+        "help": "Proyectos personales, académicos o de código abierto con resultados.",
+    },
+    "certifications": {
+        "label": "Certificaciones",
+        "default_title": "Certificaciones y cursos",
+        "kind": "items",
+        "help": "Certificaciones relevantes para el puesto, con entidad y fecha.",
+    },
+    "custom": {
+        "label": "Sección libre",
+        "default_title": "Otros",
+        "kind": "items",
+        "help": "Voluntariado, publicaciones, premios... Usa un título estándar.",
+    },
 }
 
 for _type, _meta in SECTION_TYPES.items():
@@ -94,48 +143,119 @@ for _type, _meta in SECTION_TYPES.items():
 
 # Section titles that ATS parsers recognise without trouble.
 STANDARD_TITLES = {
-    "perfil", "perfil profesional", "resumen", "resumen profesional", "sobre mi", "extracto",
-    "experiencia", "experiencia profesional", "experiencia laboral", "practicas", "investigacion",
-    "formacion", "formacion academica", "educacion", "estudios",
-    "habilidades", "competencias", "aptitudes", "conocimientos", "habilidades tecnicas", "competencias tecnicas",
-    "idiomas", "proyectos", "certificaciones", "certificaciones y cursos", "cursos", "formacion complementaria",
-    "voluntariado", "publicaciones", "premios", "premios y reconocimientos", "otros", "otros datos",
-    "summary", "profile", "professional summary", "experience", "work experience", "professional experience",
-    "education", "skills", "technical skills", "languages", "projects", "certifications", "courses",
-    "volunteering", "volunteer experience", "publications", "awards",
+    "perfil",
+    "perfil profesional",
+    "resumen",
+    "resumen profesional",
+    "sobre mi",
+    "extracto",
+    "experiencia",
+    "experiencia profesional",
+    "experiencia laboral",
+    "practicas",
+    "investigacion",
+    "formacion",
+    "formacion academica",
+    "educacion",
+    "estudios",
+    "habilidades",
+    "competencias",
+    "aptitudes",
+    "conocimientos",
+    "habilidades tecnicas",
+    "competencias tecnicas",
+    "idiomas",
+    "proyectos",
+    "certificaciones",
+    "certificaciones y cursos",
+    "cursos",
+    "formacion complementaria",
+    "voluntariado",
+    "publicaciones",
+    "premios",
+    "premios y reconocimientos",
+    "otros",
+    "otros datos",
+    "summary",
+    "profile",
+    "professional summary",
+    "experience",
+    "work experience",
+    "professional experience",
+    "education",
+    "skills",
+    "technical skills",
+    "languages",
+    "projects",
+    "certifications",
+    "courses",
+    "volunteering",
+    "volunteer experience",
+    "publications",
+    "awards",
 }
 
 STRUCTURES: dict[str, dict] = {
     "chronological": {
         "label": "Cronológico",
         "description": "El más habitual y el que mejor leen los ATS. Ideal si tienes trayectoria continua.",
-        "sections": [("summary", None), ("experience", None), ("education", None),
-                     ("skills", None), ("languages", None)],
+        "sections": [
+            ("summary", None),
+            ("experience", None),
+            ("education", None),
+            ("skills", None),
+            ("languages", None),
+        ],
     },
     "skills_first": {
         "label": "Por competencias",
         "description": "Destaca habilidades y proyectos antes que la experiencia. Útil en cambios de sector.",
-        "sections": [("summary", None), ("skills", "Competencias clave"), ("projects", "Proyectos destacados"),
-                     ("experience", None), ("education", None), ("languages", None)],
+        "sections": [
+            ("summary", None),
+            ("skills", "Competencias clave"),
+            ("projects", "Proyectos destacados"),
+            ("experience", None),
+            ("education", None),
+            ("languages", None),
+        ],
     },
     "first_job": {
         "label": "Primer empleo",
         "description": "Para estudiantes o recién titulados: formación y proyectos primero.",
-        "sections": [("summary", None), ("education", None), ("projects", "Proyectos académicos y personales"),
-                     ("experience", "Prácticas y voluntariado"), ("skills", None), ("languages", None)],
+        "sections": [
+            ("summary", None),
+            ("education", None),
+            ("projects", "Proyectos académicos y personales"),
+            ("experience", "Prácticas y voluntariado"),
+            ("skills", None),
+            ("languages", None),
+        ],
     },
     "technical": {
         "label": "Técnico",
         "description": "Perfiles de tecnología o ingeniería: stack visible y certificaciones.",
-        "sections": [("summary", None), ("skills", "Habilidades técnicas"), ("experience", None),
-                     ("projects", None), ("certifications", None), ("education", None), ("languages", None)],
+        "sections": [
+            ("summary", None),
+            ("skills", "Habilidades técnicas"),
+            ("experience", None),
+            ("projects", None),
+            ("certifications", None),
+            ("education", None),
+            ("languages", None),
+        ],
     },
     "academic": {
         "label": "Académico",
         "description": "Investigación y docencia: formación, publicaciones y proyectos.",
-        "sections": [("summary", None), ("education", None), ("experience", "Experiencia investigadora y docente"),
-                     ("custom", "Publicaciones"), ("projects", "Proyectos de investigación"),
-                     ("certifications", None), ("languages", None)],
+        "sections": [
+            ("summary", None),
+            ("education", None),
+            ("experience", "Experiencia investigadora y docente"),
+            ("custom", "Publicaciones"),
+            ("projects", "Proyectos de investigación"),
+            ("certifications", None),
+            ("languages", None),
+        ],
     },
 }
 
@@ -186,8 +306,15 @@ def new_section(section_type: str, title: str | None = None) -> dict:
 def initial_data(structure: str) -> dict:
     spec = STRUCTURES.get(structure) or STRUCTURES["chronological"]
     return {
-        "personal": {"full_name": "", "headline": "", "email": "", "phone": "", "location": "", "show_photo": True,
-                     "links": []},
+        "personal": {
+            "full_name": "",
+            "headline": "",
+            "email": "",
+            "phone": "",
+            "location": "",
+            "show_photo": True,
+            "links": [],
+        },
         "sections": [new_section(section_type, title) for section_type, title in spec["sections"]],
         "target": {"offer": ""},
         "dismissed": [],

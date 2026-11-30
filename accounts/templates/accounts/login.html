@@ -2,24 +2,24 @@
 {% block title %}Entrar{% endblock %}
 {% block body_class %}auth-page{% endblock %}
 {% block content %}
-<section class="auth-card">
-  <h1>Entra en tu cuenta</h1>
-  <p class="muted">Crea y mejora CVs pensados para reclutadores y filtros con IA.</p>
-  {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
-  <form method="post" class="stack" novalidate>
-    {% csrf_token %}
-    <input type="hidden" name="next" value="{{ next }}">
-    {% for field in form %}
-      <label class="field">
-        <span>{{ field.label }}</span>
-        {{ field }}
-        {% for err in field.errors %}<small class="field-error">{{ err }}</small>{% endfor %}
-      </label>
-    {% endfor %}
-    <button class="btn btn-primary btn-block" type="submit">Entrar</button>
-  </form>
-  {% if ALLOW_SIGNUP %}
-    <p class="auth-switch">¿No tienes cuenta? <a href="{% url 'accounts:signup' %}">Regístrate</a></p>
-  {% endif %}
-</section>
+  <section class="auth-card">
+    <h1>Entra en tu cuenta</h1>
+    <p class="muted">Crea y mejora CVs pensados para reclutadores y filtros con IA.</p>
+    {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" class="stack" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ next }}">
+      {% for field in form %}
+        <label class="field">
+          <span>{{ field.label }}</span>
+          {{ field }}
+          {% for err in field.errors %}<small class="field-error">{{ err }}</small>{% endfor %}
+        </label>
+      {% endfor %}
+      <button class="btn btn-primary btn-block" type="submit">Entrar</button>
+    </form>
+    {% if ALLOW_SIGNUP %}
+      <p class="auth-switch">¿No tienes cuenta? <a href="{% url 'accounts:signup' %}">Regístrate</a></p>
+    {% endif %}
+  </section>
 {% endblock %}

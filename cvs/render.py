@@ -50,11 +50,15 @@ def duration(item: dict, lang: str = "es", today: date | None = None) -> str:
     months = months_between(start, end)
     years, rest = divmod(months, 12)
     if lang == "en":
-        parts = [f"{years} yr{'s' if years != 1 else ''}" if years else "",
-                 f"{rest} mo{'s' if rest != 1 else ''}" if rest else ""]
+        parts = [
+            f"{years} yr{'s' if years != 1 else ''}" if years else "",
+            f"{rest} mo{'s' if rest != 1 else ''}" if rest else "",
+        ]
         return " ".join(p for p in parts if p)
-    parts = [f"{years} año{'s' if years != 1 else ''}" if years else "",
-             f"{rest} mes{'es' if rest != 1 else ''}" if rest else ""]
+    parts = [
+        f"{years} año{'s' if years != 1 else ''}" if years else "",
+        f"{rest} mes{'es' if rest != 1 else ''}" if rest else "",
+    ]
     return " y ".join(p for p in parts if p)
 
 

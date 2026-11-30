@@ -6,153 +6,226 @@
 {% block topbar %}
   <div class="editor-toolbar">
     <a class="btn btn-ghost btn-sm" href="{% url 'cvs:list' %}">← Mis CVs</a>
-    <input id="cv-title" class="title-input" type="text" maxlength="120" aria-label="Nombre interno del CV">
+    <input id="cv-title"
+           class="title-input"
+           type="text"
+           maxlength="120"
+           aria-label="Nombre interno del CV">
     <select id="cv-language" class="select-sm" aria-label="Idioma del CV">
       <option value="es">Español</option>
       <option value="en">English</option>
     </select>
     <span id="save-status" class="save-status" role="status" aria-live="polite">Guardado</span>
-    <button type="button" class="btn btn-ghost btn-sm" id="version-btn" data-open-dialog="version-dialog">Versión anterior</button>
+    <button type="button"
+            class="btn btn-ghost btn-sm"
+            id="version-btn"
+            data-open-dialog="version-dialog">Versión anterior</button>
   </div>
 {% endblock %}
 {% block content %}
-<div id="conflict-banner" class="banner banner-error" hidden>
-  <span id="conflict-text">Este CV se ha modificado en otra pestaña. Tus últimos cambios no se han guardado.</span>
-  <button class="btn btn-sm" type="button" id="reload-btn">Recargar</button>
-</div>
-
-<dialog id="version-dialog" class="dialog">
-  <div class="stack">
-    <h2>Versión anterior</h2>
-    <p class="muted small">Guardamos una versión anterior de tu CV: al volver a editarlo tras 30 minutos sin cambios
-      y justo antes de aplicar varios cambios de golpe (por ejemplo, al adaptarlo a una oferta).</p>
-    <p id="version-info"></p>
-    <p class="muted small">Restaurar intercambia la versión actual y la anterior: si te arrepientes, puedes volver a
-      restaurar.</p>
-    <div class="dialog-actions">
-      <button class="btn btn-ghost" type="button" data-close-dialog>Cerrar</button>
-      <a class="btn" id="version-view" target="_blank" rel="noopener" href="{% url 'cvs:version_preview' cv.pk %}">Ver</a>
-      <button class="btn btn-primary" type="button" id="version-restore">Restaurar</button>
-    </div>
+  <div id="conflict-banner" class="banner banner-error" hidden>
+    <span id="conflict-text">Este CV se ha modificado en otra pestaña. Tus últimos cambios no se han guardado.</span>
+    <button class="btn btn-sm" type="button" id="reload-btn">Recargar</button>
   </div>
-</dialog>
-
-<section class="editor-pane" aria-label="Editor">
-  <div id="editor"></div>
-  <div class="add-section">
-    <label for="add-section-type" class="muted small">Añadir sección</label>
-    <select id="add-section-type"></select>
-    <button type="button" class="btn btn-sm" id="add-section-btn">Añadir</button>
-  </div>
-</section>
-
-<aside class="side-pane" aria-label="Ayuda">
-  <nav class="tabs" role="tablist">
-    <button role="tab" class="tab active" data-tab="tips" aria-selected="true">Recomendaciones</button>
-    <button role="tab" class="tab" data-tab="preview" aria-selected="false">Diseño</button>
-    <button role="tab" class="tab" data-tab="offer" aria-selected="false">Oferta</button>
-    {% if ai_enabled %}<button role="tab" class="tab" data-tab="ai" aria-selected="false">Revisión IA</button>{% endif %}
-  </nav>
-
-  <div class="tab-panel" data-panel="tips">
-    <div class="score-box">
-      <div class="score-ring" id="score-ring"><span id="score-value">–</span></div>
-      <div>
-        <strong>Preparación para ATS e IA</strong>
-        <p class="muted small">Se recalcula cada vez que se guarda. Son recomendaciones: aplica las que tengan sentido
-          para ti e ignora el resto.</p>
+  <dialog id="version-dialog" class="dialog">
+    <div class="stack">
+      <h2>Versión anterior</h2>
+      <p class="muted small">
+        Guardamos una versión anterior de tu CV: al volver a editarlo tras 30 minutos sin cambios
+        y justo antes de aplicar varios cambios de golpe (por ejemplo, al adaptarlo a una oferta).
+      </p>
+      <p id="version-info"></p>
+      <p class="muted small">
+        Restaurar intercambia la versión actual y la anterior: si te arrepientes, puedes volver a
+        restaurar.
+      </p>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" type="button" data-close-dialog>Cerrar</button>
+        <a class="btn"
+           id="version-view"
+           target="_blank"
+           rel="noopener"
+           href="{% url 'cvs:version_preview' cv.pk %}">Ver</a>
+        <button class="btn btn-primary" type="button" id="version-restore">Restaurar</button>
       </div>
     </div>
-    <p class="pages-indicator" id="pages-indicator" hidden></p>
-    <label class="toggle small"><input type="checkbox" id="show-dismissed"> Mostrar ignoradas</label>
-    <ul id="findings" class="findings"></ul>
-    <details class="guide">
-      <summary>Guía: CVs en la era de los reclutadores con IA</summary>
-      <ul id="guide" class="findings"></ul>
-    </details>
-  </div>
-
-  <div class="tab-panel" data-panel="preview" hidden>
-    <div class="design-picker">
-      <div class="theme-options" id="theme-options" role="radiogroup" aria-label="Estilo del CV"></div>
-      <div class="accent-options" id="accent-options" role="radiogroup" aria-label="Color de acento"></div>
-      <p class="muted small">Todos los estilos usan una sola columna con texto real, el formato que mejor leen los
-        ATS. Los iconos y colores son decoración y no interfieren en la lectura.</p>
+  </dialog>
+  <section class="editor-pane" aria-label="Editor">
+    <div id="editor"></div>
+    <div class="add-section">
+      <label for="add-section-type" class="muted small">Añadir sección</label>
+      <select id="add-section-type"></select>
+      <button type="button" class="btn btn-sm" id="add-section-btn">Añadir</button>
     </div>
-    <section class="share-box" aria-labelledby="share-title">
-      <h3 id="share-title">Compartir con un enlace</h3>
-      <p class="muted small">Una página web idéntica al PDF que cualquiera con el enlace puede ver, sin descargar
-        nada. No aparece en buscadores y puedes despublicarla cuando quieras.</p>
-      <label class="toggle"><input type="checkbox" id="share-public"> Publicar mi CV</label>
-      <div class="share-slug">
-        <span class="share-prefix" id="share-prefix"></span>
-        <input type="text" id="share-slug" maxlength="50" autocomplete="off" spellcheck="false"
-               aria-label="Nombre del enlace" placeholder="tu-nombre">
+  </section>
+  <aside class="side-pane" aria-label="Ayuda">
+    <nav class="tabs" role="tablist">
+      <button type="button"
+              role="tab"
+              class="tab active"
+              data-tab="tips"
+              aria-selected="true">Recomendaciones</button>
+      <button type="button"
+              role="tab"
+              class="tab"
+              data-tab="preview"
+              aria-selected="false">Diseño</button>
+      <button type="button"
+              role="tab"
+              class="tab"
+              data-tab="offer"
+              aria-selected="false">Oferta</button>
+      {% if ai_enabled %}<button type="button"
+                                 role="tab"
+                                 class="tab"
+                                 data-tab="ai"
+                                 aria-selected="false">Revisión IA</button>{% endif %}
+    </nav>
+    <div class="tab-panel" data-panel="tips">
+      <div class="score-box">
+        <div class="score-ring" id="score-ring"><span id="score-value">–</span></div>
+        <div>
+          <strong>Preparación para ATS e IA</strong>
+          <p class="muted small">
+            Se recalcula cada vez que se guarda. Son recomendaciones: aplica las que tengan sentido
+            para ti e ignora el resto.
+          </p>
+        </div>
       </div>
-      <div class="share-actions">
-        <button type="button" class="btn btn-sm btn-primary" id="share-save">Guardar enlace</button>
-        <button type="button" class="btn btn-sm" id="share-copy" hidden>Copiar enlace</button>
-        <a class="btn btn-sm btn-ghost" id="share-open" target="_blank" rel="noopener" hidden>Abrir</a>
-      </div>
-      <p class="small" id="share-status" role="status" aria-live="polite"></p>
-    </section>
-    <p class="pages-indicator" id="pages-indicator-design" hidden></p>
-    <div class="preview-actions">
-      <a class="btn btn-sm" href="{% url 'cvs:preview' cv.pk %}" target="_blank" rel="noopener">Abrir / Imprimir PDF</a>
-      <a class="btn btn-sm btn-ghost" href="{% url 'cvs:text' cv.pk %}" target="_blank" rel="noopener"
-         title="Así extrae el texto un ATS">Ver como texto (ATS)</a>
-      <a class="btn btn-sm btn-ghost" href="{% url 'cvs:export' cv.pk %}">Exportar JSON</a>
+      <p class="pages-indicator" id="pages-indicator" hidden></p>
+      <label class="toggle small">
+        <input type="checkbox" id="show-dismissed">
+        Mostrar ignoradas
+      </label>
+      <ul id="findings" class="findings">
+      </ul>
+      <details class="guide">
+        <summary>Guía: CVs en la era de los reclutadores con IA</summary>
+        <ul id="guide" class="findings">
+        </ul>
+      </details>
     </div>
-    <iframe id="preview-frame" class="preview-frame" title="Vista previa del CV" data-src="{% url 'cvs:preview' cv.pk %}"></iframe>
-  </div>
-
-  <div class="tab-panel" data-panel="offer" hidden>
-    <p class="muted small">Pega la oferta a la que quieres aplicar. Comprobamos qué palabras clave del puesto
-      aparecen en tu CV, como hacen los ATS y las IAs de cribado.</p>
-    <textarea id="offer-text" rows="9" placeholder="Pega aquí la descripción de la oferta…"></textarea>
-    <button type="button" class="btn btn-primary btn-sm" id="offer-btn">Analizar oferta</button>
-    <div id="offer-result" class="offer-result"></div>
-    <div class="offer-tools">
-      <button type="button" class="btn btn-sm" id="tailor-btn">Adaptar el CV a esta oferta</button>
-      <button type="button" class="btn btn-sm" id="letter-btn">Carta de presentación</button>
-    </div>
-    <div id="tailor-result"></div>
-    <section class="letter-box" id="letter-box" hidden>
-      <h3>Carta de presentación</h3>
-      <p class="muted small">Borrador con datos de tu CV y de la oferta. Completa lo que va entre corchetes: una carta
-        personal funciona mucho mejor que una genérica. Se guarda con este CV.</p>
-      <ul class="letter-notes" id="letter-notes"></ul>
-      <textarea id="letter-text" rows="16" maxlength="8000"></textarea>
-      <div class="share-actions">
-        <button type="button" class="btn btn-sm" id="letter-copy">Copiar</button>
-        <button type="button" class="btn btn-sm btn-ghost" id="letter-download">Descargar .txt</button>
+    <div class="tab-panel" data-panel="preview" hidden>
+      <div class="design-picker">
+        <div class="theme-options"
+             id="theme-options"
+             role="radiogroup"
+             aria-label="Estilo del CV"></div>
+        <div class="accent-options"
+             id="accent-options"
+             role="radiogroup"
+             aria-label="Color de acento"></div>
+        <p class="muted small">
+          Todos los estilos usan una sola columna con texto real, el formato que mejor leen los
+          ATS. Los iconos y colores son decoración y no interfieren en la lectura.
+        </p>
       </div>
-    </section>
-  </div>
-
-  {% if ai_enabled %}
-  <div class="tab-panel" data-panel="ai" hidden>
-    <p class="muted small">Un modelo de IA pequeño revisa tu perfil y tus logros con preguntas concretas. Puede
-      equivocarse: tómalo como una segunda opinión y revisa cualquier sugerencia antes de aplicarla.</p>
-    <button type="button" class="btn btn-primary btn-sm" id="ai-btn">Revisar con IA</button>
-    <div id="ai-result" class="ai-result"></div>
-  </div>
-  {% endif %}
-</aside>
-
-{{ catalog|json_script:"catalog-data" }}
-{{ initial|json_script:"cv-data" }}
-<div id="urls" hidden
-     data-save="{% url 'cvs:save' cv.pk %}"
-     data-ai-review="{% url 'cvs:ai_review' cv.pk %}"
-     data-ai-offer="{% url 'cvs:ai_offer' cv.pk %}"
-     data-photo-upload="{% url 'cvs:photo_upload' cv.pk %}"
-     data-photo-delete="{% url 'cvs:photo_delete' cv.pk %}"
-     data-share="{% url 'cvs:share' cv.pk %}"
-     data-ai-fix="{% url 'cvs:ai_fix' cv.pk %}"
-     data-ai-letter="{% url 'cvs:ai_letter' cv.pk %}"
-     data-ai-tailor="{% url 'cvs:ai_tailor' cv.pk %}"
-     data-version-save="{% url 'cvs:version_save' cv.pk %}"
-     data-version-restore="{% url 'cvs:version_restore' cv.pk %}"></div>
+      <section class="share-box" aria-labelledby="share-title">
+        <h3 id="share-title">Compartir con un enlace</h3>
+        <p class="muted small">
+          Una página web idéntica al PDF que cualquiera con el enlace puede ver, sin descargar
+          nada. No aparece en buscadores y puedes despublicarla cuando quieras.
+        </p>
+        <label class="toggle">
+          <input type="checkbox" id="share-public">
+          Publicar mi CV
+        </label>
+        <div class="share-slug">
+          <span class="share-prefix" id="share-prefix"></span>
+          <input type="text"
+                 id="share-slug"
+                 maxlength="50"
+                 autocomplete="off"
+                 spellcheck="false"
+                 aria-label="Nombre del enlace"
+                 placeholder="tu-nombre">
+        </div>
+        <div class="share-actions">
+          <button type="button" class="btn btn-sm btn-primary" id="share-save">Guardar enlace</button>
+          <button type="button" class="btn btn-sm" id="share-copy" hidden>Copiar enlace</button>
+          <a class="btn btn-sm btn-ghost"
+             id="share-open"
+             target="_blank"
+             rel="noopener"
+             hidden>Abrir</a>
+        </div>
+        <p class="small" id="share-status" role="status" aria-live="polite"></p>
+      </section>
+      <p class="pages-indicator" id="pages-indicator-design" hidden></p>
+      <div class="preview-actions">
+        <a class="btn btn-sm"
+           href="{% url 'cvs:preview' cv.pk %}"
+           target="_blank"
+           rel="noopener">Abrir / Imprimir PDF</a>
+        <a class="btn btn-sm btn-ghost"
+           href="{% url 'cvs:text' cv.pk %}"
+           target="_blank"
+           rel="noopener"
+           title="Así extrae el texto un ATS">Ver como texto (ATS)</a>
+        <a class="btn btn-sm btn-ghost" href="{% url 'cvs:export' cv.pk %}">Exportar JSON</a>
+      </div>
+      <iframe id="preview-frame"
+              class="preview-frame"
+              title="Vista previa del CV"
+              data-src="{% url 'cvs:preview' cv.pk %}"></iframe>
+    </div>
+    <div class="tab-panel" data-panel="offer" hidden>
+      <p class="muted small">
+        Pega la oferta a la que quieres aplicar. Comprobamos qué palabras clave del puesto
+        aparecen en tu CV, como hacen los ATS y las IAs de cribado.
+      </p>
+      <textarea id="offer-text"
+                rows="9"
+                placeholder="Pega aquí la descripción de la oferta…"></textarea>
+      <button type="button" class="btn btn-primary btn-sm" id="offer-btn">Analizar oferta</button>
+      <div id="offer-result" class="offer-result"></div>
+      <div class="offer-tools">
+        <button type="button" class="btn btn-sm" id="tailor-btn">Adaptar el CV a esta oferta</button>
+        <button type="button" class="btn btn-sm" id="letter-btn">Carta de presentación</button>
+      </div>
+      <div id="tailor-result"></div>
+      <section class="letter-box" id="letter-box" hidden>
+        <h3>Carta de presentación</h3>
+        <p class="muted small">
+          Borrador con datos de tu CV y de la oferta. Completa lo que va entre corchetes: una carta
+          personal funciona mucho mejor que una genérica. Se guarda con este CV.
+        </p>
+        <ul class="letter-notes" id="letter-notes">
+        </ul>
+        <textarea id="letter-text" rows="16" maxlength="8000"></textarea>
+        <div class="share-actions">
+          <button type="button" class="btn btn-sm" id="letter-copy">Copiar</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="letter-download">Descargar .txt</button>
+        </div>
+      </section>
+    </div>
+    {% if ai_enabled %}
+      <div class="tab-panel" data-panel="ai" hidden>
+        <p class="muted small">
+          Un modelo de IA pequeño revisa tu perfil y tus logros con preguntas concretas. Puede
+          equivocarse: tómalo como una segunda opinión y revisa cualquier sugerencia antes de aplicarla.
+        </p>
+        <button type="button" class="btn btn-primary btn-sm" id="ai-btn">Revisar con IA</button>
+        <div id="ai-result" class="ai-result"></div>
+      </div>
+    {% endif %}
+  </aside>
+  {{ catalog|json_script:"catalog-data" }}
+  {{ initial|json_script:"cv-data" }}
+  <div id="urls"
+       hidden
+       data-save="{% url 'cvs:save' cv.pk %}"
+       data-ai-review="{% url 'cvs:ai_review' cv.pk %}"
+       data-ai-offer="{% url 'cvs:ai_offer' cv.pk %}"
+       data-photo-upload="{% url 'cvs:photo_upload' cv.pk %}"
+       data-photo-delete="{% url 'cvs:photo_delete' cv.pk %}"
+       data-share="{% url 'cvs:share' cv.pk %}"
+       data-ai-fix="{% url 'cvs:ai_fix' cv.pk %}"
+       data-ai-letter="{% url 'cvs:ai_letter' cv.pk %}"
+       data-ai-tailor="{% url 'cvs:ai_tailor' cv.pk %}"
+       data-version-save="{% url 'cvs:version_save' cv.pk %}"
+       data-version-restore="{% url 'cvs:version_restore' cv.pk %}"></div>
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/editor.js' %}"></script>{% endblock %}
+{% block scripts %}
+  <script src="{% static 'js/editor.js' %}"></script>
+{% endblock %}

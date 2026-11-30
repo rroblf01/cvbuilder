@@ -60,6 +60,29 @@ Run the tests with:
 uv run manage.py test
 ```
 
+### Linting
+
+The `lint` dependency group installs [ruff](https://docs.astral.sh/ruff/),
+[ty](https://docs.astral.sh/ty/) and [djLint](https://djlint.com/):
+
+```bash
+uv sync --group lint
+uv run ruff check .                 # Python lint
+uv run ruff format --check .        # Python formatting
+uv run ty check                     # type checking
+uv run djlint templates accounts/templates cvs/templates --lint    # template lint
+uv run djlint templates accounts/templates cvs/templates --check   # template formatting
+```
+
+Notes:
+
+- ty does not understand Django model fields yet, so `cvs/models.py`
+  annotates the value type of each field (with an ignore comment on the
+  field definition). The rest of the code gets real types.
+- A few lines of `cvs/templates/cvs/preview.html` are excluded from djLint
+  formatting (`djlint:off`): whitespace between inline tags there ends up in
+  the printed CV and in what ATS parsers read.
+
 The suite includes browser tests (`cvs/tests_ui.py`) that drive a headless
 Firefox through Marionette, the automation protocol built into Firefox, so no
 extra package or driver is needed. They are skipped when Firefox is not

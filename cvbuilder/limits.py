@@ -89,20 +89,34 @@ class BodySizeLimit:
 
 async def _send_413(scope, send, limit: int):
     megabytes = max(1, round(limit / (1024 * 1024)))
-    detail = f"La petición es demasiado grande (máximo {megabytes} MB)." if limit >= 1024 * 1024 else \
-        "La petición es demasiado grande."
+    detail = (
+        f"La petición es demasiado grande (máximo {megabytes} MB)."
+        if limit >= 1024 * 1024
+        else "La petición es demasiado grande."
+    )
     accept = dict(scope.get("headers") or []).get(b"accept", b"").decode("latin-1")
     if "application/json" in accept:
         body = json.dumps({"error": "too_large", "detail": detail}).encode()
         content_type = b"application/json"
     else:
-        body = (await sync_to_async(render_to_string)("errors/error.html", {
-            "status": 413, "title": "Archivo demasiado grande", "message": detail,
-            "actions": [("Volver", "/")]})).encode()
+        body = (
+            await sync_to_async(render_to_string)(
+                "errors/error.html",
+                {"status": 413, "title": "Archivo demasiado grande", "message": detail, "actions": [("Volver", "/")]},
+            )
+        ).encode()
         content_type = b"text/html; charset=utf-8"
-    await send({"type": "http.response.start", "status": 413,
-                "headers": [(b"content-type", content_type), (b"content-length", str(len(body)).encode()),
-                            (b"connection", b"close")]})
+    await send(
+        {
+            "type": "http.response.start",
+            "status": 413,
+            "headers": [
+                (b"content-type", content_type),
+                (b"content-length", str(len(body)).encode()),
+                (b"connection", b"close"),
+            ],
+        }
+    )
     await send({"type": "http.response.body", "body": body})
 
 
@@ -166,8 +180,10 @@ def too_many_requests(request, message: str = "") -> HttpResponse:
     accept = request.headers.get("Accept", "")
     if "application/json" in accept or request.content_type == "application/json":
         return JsonResponse({"error": "rate_limited", "detail": message}, status=429)
-    content = render_to_string("errors/error.html", {"status": 429, "title": "Demasiadas peticiones",
-                                                     "message": message, "actions": [("Volver", "/")]})
+    content = render_to_string(
+        "errors/error.html",
+        {"status": 429, "title": "Demasiadas peticiones", "message": message, "actions": [("Volver", "/")]},
+    )
     return HttpResponse(content, status=429)
 
 
@@ -177,7 +193,8 @@ class RateLimitMiddleware:
 
     def __init__(self, get_response):
         self.get_response = get_response
-        markcoroutinefunction(self)
+        # ty cannot match ``Self`` against asgiref's callable TypeVar; the call is correct at runtime.
+        markcoroutinefunction(self)  # ty: ignore[invalid-argument-type]
 
     async def __call__(self, request):
         if settings.CV_RATE_LIMITS:

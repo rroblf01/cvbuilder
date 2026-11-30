@@ -20,24 +20,32 @@ from .textutils import cv_plain_text, fold, words
 
 ai.TASKS["job_title"] = ai.Task(
     "Copy the job title being offered in the job offer, using its exact words. If there is none, answer NONE.",
-    (("Buscamos Desarrollador/a Backend Python para unirse a nuestro equipo en Madrid.",
-      "Desarrollador/a Backend Python"),
-     ("En Acme estamos buscando un Product Manager con experiencia en SaaS.", "Product Manager"),
-     ("We are hiring a Senior Data Engineer to build our data pipelines.", "Senior Data Engineer"),
-     ("Somos una empresa líder en logística con más de 20 años de historia.", ai.NONE)),
+    (
+        (
+            "Buscamos Desarrollador/a Backend Python para unirse a nuestro equipo en Madrid.",
+            "Desarrollador/a Backend Python",
+        ),
+        ("En Acme estamos buscando un Product Manager con experiencia en SaaS.", "Product Manager"),
+        ("We are hiring a Senior Data Engineer to build our data pipelines.", "Senior Data Engineer"),
+        ("Somos una empresa líder en logística con más de 20 años de historia.", ai.NONE),
+    ),
 )
 ai.TASKS["company"] = ai.Task(
     "Copy the name of the hiring company from the job offer, using its exact words. If the company is not named, "
     "answer NONE.",
-    (("En Acme Tech buscamos un/a diseñador/a UX para nuestro equipo.", "Acme Tech"),
-     ("Importante empresa del sector logístico busca administrativo/a.", ai.NONE),
-     ("Join Globex as a Backend Engineer and help us scale.", "Globex"),
-     ("Mercadona incorpora cajeros/as reponedores/as en Valencia.", "Mercadona")),
+    (
+        ("En Acme Tech buscamos un/a diseñador/a UX para nuestro equipo.", "Acme Tech"),
+        ("Importante empresa del sector logístico busca administrativo/a.", ai.NONE),
+        ("Join Globex as a Backend Engineer and help us scale.", "Globex"),
+        ("Mercadona incorpora cajeros/as reponedores/as en Valencia.", "Mercadona"),
+    ),
 )
 
-HIRING_VERBS = (r"buscamos|busca|estamos buscando|selecciona|seleccionamos|incorpora|incorporamos|contrata|"
-                r"contratamos|precisa|precisamos|necesita|necesitamos|is looking for|are looking for|is hiring|"
-                r"are hiring|we're hiring|hiring")
+HIRING_VERBS = (
+    r"buscamos|busca|estamos buscando|selecciona|seleccionamos|incorpora|incorporamos|contrata|"
+    r"contratamos|precisa|precisamos|necesita|necesitamos|is looking for|are looking for|is hiring|"
+    r"are hiring|we're hiring|hiring"
+)
 TITLE_RE = re.compile(
     rf"\b(?:{HIRING_VERBS})\s+(?:a\s+|an\s+|un/a\s+|una?\s+|uno/a\s+|un\(a\)\s+)?"
     r"(?P<title>[^\n.,;:()!?¡¿]{3,70}?)(?=\s+(?:para|con|que|en|to|with|in|at|who|and|y|de\s+\d)\b|[\n.,;:()!?]|$)",
@@ -100,10 +108,12 @@ def company_from_rules(offer: str) -> str:
     return ""
 
 
-GENERIC_ROLE_WORDS = set("""senior junior mid lead principal staff head chief developer developers engineer engineers
+GENERIC_ROLE_WORDS = set(
+    """senior junior mid lead principal staff head chief developer developers engineer engineers
     desarrollador desarrolladora desarrollador/a programador programadora programador/a ingeniero ingeniera
     ingeniero/a analyst analista manager consultor consultora consultant specialist especialista tecnico tecnica
-    tecnico/a intern becario becaria trainee""".split())
+    tecnico/a intern becario becaria trainee""".split()
+)
 CEFR_RE = re.compile(r"^(?:[abc][12]\+?|nativo|native)$", re.IGNORECASE)
 
 
@@ -115,10 +125,13 @@ def is_requirement(keyword: str, offer: str, company: str = "", job_title: str =
     if (job_title and key == fold(job_title)) or set(key.split()) & GENERIC_ROLE_WORDS:
         return False
     # "en Barcelona", "in Madrid", "sede de Valencia": a capitalised word right after a place preposition.
-    if keyword[:1].isupper() and re.search(rf"\b(?:en|in|at|de|desde|from)\s+{re.escape(keyword)}\b", offer) \
-            and len(keyword.split()) == 1 and not re.search(r"[0-9+#.]", keyword):
-        return False
-    return True
+    is_place = (
+        keyword[:1].isupper()
+        and len(keyword.split()) == 1
+        and not re.search(r"[0-9+#.]", keyword)
+        and re.search(rf"\b(?:en|in|at|de|desde|from)\s+{re.escape(keyword)}\b", offer)
+    )
+    return not is_place
 
 
 async def analyze_offer(offer: str, cv_data: dict, use_ai: bool | None = None) -> OfferInfo:
@@ -140,7 +153,9 @@ async def analyze_offer(offer: str, cv_data: dict, use_ai: bool | None = None) -
         if not info.company and company and not ROLE_WORDS.search(company) and fold(company) != fold(info.job_title):
             info.company, info.ai_used = company, True
         info.ai_used = info.ai_used or bool(ai_keywords)
-    merged = [k for k in keywords.merge_keywords(ai_keywords, offer) if is_requirement(k, offer, info.company, info.job_title)]
+    merged = [
+        k for k in keywords.merge_keywords(ai_keywords, offer) if is_requirement(k, offer, info.company, info.job_title)
+    ]
     result = keywords.match(cv_plain_text(cv_data), merged)
     info.keywords, info.present, info.missing = merged, result["present"], result["missing"]
     return info

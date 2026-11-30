@@ -26,15 +26,32 @@ from . import ai, checks
 from .keywords import STOPWORDS, _candidates_from_offer
 from .render import item_heading
 from .structures import SECTION_TYPES, new_id
-from .textutils import EMOJI_RE, EMAIL_RE, fold, has_number, lines, split_keywords, words
+from .textutils import EMAIL_RE, EMOJI_RE, fold, has_number, lines, split_keywords, words
 from .verbs import to_action_line
 
 # Findings that need information only the user has (phone, dates...) have no fix.
 FIXABLE_PREFIXES = (
-    "personal:email-format", "personal:headline", "summary:missing", "summary:short", "summary:long",
-    "summary:cliches", "summary:first-person", "exp:dates-order:", "exp:too-many:", "exp:weak:",
-    "exp:long-bullet:", "exp:metrics", "exp:order", "skills:missing", "skills:few", "skills:many",
-    "skills:dupes", "languages:missing", "global:symbols", "global:sensitive", "title:",
+    "personal:email-format",
+    "personal:headline",
+    "summary:missing",
+    "summary:short",
+    "summary:long",
+    "summary:cliches",
+    "summary:first-person",
+    "exp:dates-order:",
+    "exp:too-many:",
+    "exp:weak:",
+    "exp:long-bullet:",
+    "exp:metrics",
+    "exp:order",
+    "skills:missing",
+    "skills:few",
+    "skills:many",
+    "skills:dupes",
+    "languages:missing",
+    "global:symbols",
+    "global:sensitive",
+    "title:",
 )
 MAX_CHANGES = 15
 
@@ -61,8 +78,7 @@ class Proposal:
     ai_used: bool = False
 
     def as_dict(self) -> dict:
-        return {"changes": [asdict(c) for c in self.changes[:MAX_CHANGES]], "note": self.note,
-                "ai_used": self.ai_used}
+        return {"changes": [asdict(c) for c in self.changes[:MAX_CHANGES]], "note": self.note, "ai_used": self.ai_used}
 
 
 # --- Helpers ---------------------------------------------------------------------------------------
@@ -99,13 +115,18 @@ def _item_label(section: dict, item: dict) -> str:
 
 
 def _experience_items(data: dict) -> list[tuple[dict, dict]]:
-    return [(s, i) for s in _sections(data, "experience") for i in s.get("items", [])
-            if i.get("role") or i.get("organization") or i.get("bullets")]
+    return [
+        (s, i)
+        for s in _sections(data, "experience")
+        for i in s.get("items", [])
+        if i.get("role") or i.get("organization") or i.get("bullets")
+    ]
 
 
 def _latest_role(data: dict) -> str:
-    items = sorted(_experience_items(data), key=lambda si: (si[1].get("current", False), si[1].get("start", "")),
-                   reverse=True)
+    items = sorted(
+        _experience_items(data), key=lambda si: (si[1].get("current", False), si[1].get("start", "")), reverse=True
+    )
     return next((i["role"] for _, i in items if i.get("role")), "")
 
 
@@ -134,8 +155,12 @@ def _join_list(items: list[str], lang: str) -> str:
 
 def best_achievement_with_org(data: dict) -> tuple[str, str]:
     """The most convincing achievement line (with a figure) and the organization where it happened."""
-    candidates = [(b, i.get("organization", "")) for _, i in _experience_items(data)
-                  for b in lines(i.get("bullets", "")) if 4 <= len(words(b)) <= 30 and has_number(b)]
+    candidates = [
+        (b, i.get("organization", ""))
+        for _, i in _experience_items(data)
+        for b in lines(i.get("bullets", ""))
+        if 4 <= len(words(b)) <= 30 and has_number(b)
+    ]
     if not candidates:
         return "", ""
     bullet, org = max(candidates, key=lambda c: bool(ai.STRONG_RESULT_RE.search(c[0])))
@@ -166,19 +191,26 @@ def _summary_sentences(data: dict, lang: str) -> dict[str, str]:
     parts: dict[str, str] = {}
     if role:
         if years:
-            parts["role"] = (f"{role} con {years} años de experiencia." if es
-                             else f"{role} with {years} years of experience.")
+            parts["role"] = (
+                f"{role} con {years} años de experiencia." if es else f"{role} with {years} years of experience."
+            )
         else:
-            parts["role"] = f"{role}." if es else f"{role}."
+            parts["role"] = f"{role}."
     if skills:
-        parts["skills"] = (f"Experiencia con {_join_list(skills, lang)}." if es
-                           else f"Hands-on experience with {_join_list(skills, lang)}.")
+        parts["skills"] = (
+            f"Experiencia con {_join_list(skills, lang)}."
+            if es
+            else f"Hands-on experience with {_join_list(skills, lang)}."
+        )
     if achievement:
         # Lowercase the first letter after the colon, unless it starts with an acronym ("AWS ...").
         first = achievement if achievement[:2].isupper() else achievement[0].lower() + achievement[1:]
-        parts["achievement"] = (f"Entre mis logros: {first}." if es else f"Key achievement: {first}.")
-    parts["goal"] = ("[Añade qué buscas: tipo de puesto, sector o modalidad.]" if es
-                     else "[Add what you are looking for: role, industry or work mode.]")
+        parts["achievement"] = f"Entre mis logros: {first}." if es else f"Key achievement: {first}."
+    parts["goal"] = (
+        "[Añade qué buscas: tipo de puesto, sector o modalidad.]"
+        if es
+        else "[Add what you are looking for: role, industry or work mode.]"
+    )
     return parts
 
 
@@ -187,16 +219,35 @@ def _summary_sentences(data: dict, lang: str) -> dict[str, str]:
 
 def _fix_email(data: dict, lang: str) -> Proposal:
     email = data.get("personal", {}).get("email", "")
-    typos = {"gmial.com": "gmail.com", "gmai.com": "gmail.com", "gmail.con": "gmail.com", "gmail.co": "gmail.com",
-             "hotmial.com": "hotmail.com", "hotmail.con": "hotmail.com", "hotmail.co": "hotmail.com",
-             "outlok.com": "outlook.com", "outlook.con": "outlook.com", "yahoo.con": "yahoo.com",
-             "yaho.com": "yahoo.com", "icloud.con": "icloud.com"}
+    typos = {
+        "gmial.com": "gmail.com",
+        "gmai.com": "gmail.com",
+        "gmail.con": "gmail.com",
+        "gmail.co": "gmail.com",
+        "hotmial.com": "hotmail.com",
+        "hotmail.con": "hotmail.com",
+        "hotmail.co": "hotmail.com",
+        "outlok.com": "outlook.com",
+        "outlook.con": "outlook.com",
+        "yahoo.con": "yahoo.com",
+        "yaho.com": "yahoo.com",
+        "icloud.con": "icloud.com",
+    }
     fixed = email.strip().replace(" ", "").replace(",", ".").replace("..", ".").lower()
     user, _, domain = fixed.partition("@")
     fixed = f"{user}@{typos.get(domain, domain)}" if domain else fixed
     if fixed != email and EMAIL_RE.match(fixed):
-        return Proposal([Change("modify", "Datos personales · Email", {"kind": "personal", "field": "email"},
-                                before=email, after=fixed)])
+        return Proposal(
+            [
+                Change(
+                    "modify",
+                    "Datos personales · Email",
+                    {"kind": "personal", "field": "email"},
+                    before=email,
+                    after=fixed,
+                )
+            ]
+        )
     return Proposal(note="No podemos adivinar el email correcto: revísalo tú en «Datos personales».")
 
 
@@ -216,8 +267,9 @@ async def _fix_headline(data: dict, lang: str) -> Proposal:
     role = role[:1].upper() + role[1:]
     skills = _skills(data)[:3]
     headline = f"{role} | {', '.join(skills)}" if skills else role
-    proposal.changes.append(Change("add", "Datos personales · Titular", {"kind": "personal", "field": "headline"},
-                                   after=headline))
+    proposal.changes.append(
+        Change("add", "Datos personales · Titular", {"kind": "personal", "field": "headline"}, after=headline)
+    )
     proposal.note = "Ajusta el titular al nombre exacto del puesto de cada oferta."
     return proposal
 
@@ -225,9 +277,11 @@ async def _fix_headline(data: dict, lang: str) -> Proposal:
 def _fix_summary_missing(data: dict, lang: str, section_id: str) -> Proposal:
     target, where = _summary_target(data, section_id)
     text = " ".join(_summary_sentences(data, lang).values())
-    return Proposal([Change("add", where, target, after=text)],
-                    note="Borrador creado con los datos de tu CV. Completa lo que va entre corchetes y "
-                         "ajústalo a tu forma de expresarte.")
+    return Proposal(
+        [Change("add", where, target, after=text)],
+        note="Borrador creado con los datos de tu CV. Completa lo que va entre corchetes y "
+        "ajústalo a tu forma de expresarte.",
+    )
 
 
 def _fix_summary_short(data: dict, lang: str, section_id: str) -> Proposal:
@@ -283,7 +337,9 @@ def _remove_cliches(sentence: str, lang: str) -> str:
             match = pattern.search(folded)
             if not match:
                 break
-            result = result[:match.start()] + (", " if match.group(1) and match.group(2) else "") + result[match.end():]
+            result = (
+                result[: match.start()] + (", " if match.group(1) and match.group(2) else "") + result[match.end() :]
+            )
     result = re.sub(r"\s{2,}", " ", result).replace(" ,", ",").strip(" ,")
     result = re.sub(r"\b(persona|profesional|person)\s+(y|que)\b", r"\1 \2", result)
     return result
@@ -292,8 +348,10 @@ def _remove_cliches(sentence: str, lang: str) -> str:
 def _fix_cliches(data: dict, lang: str, section_id: str) -> Proposal:
     target, where = _summary_target(data, section_id)
     section = _section(data, target.get("section", "")) or {}
-    proposal = Proposal(note="Los adjetivos genéricos no aportan a un filtro automático. Sustitúyelos por un dato "
-                             "o un logro que los demuestre.")
+    proposal = Proposal(
+        note="Los adjetivos genéricos no aportan a un filtro automático. Sustitúyelos por un dato "
+        "o un logro que los demuestre."
+    )
     for sentence in sentences(section.get("text", "")):
         text = fold(sentence)
         if not any(re.search(rf"\b{c}\b", text) for c in checks.CLICHES.get(lang, checks.CLICHES["es"])):
@@ -308,8 +366,14 @@ def _fix_cliches(data: dict, lang: str, section_id: str) -> Proposal:
 
 
 FIRST_PERSON_RULES = [
-    (re.compile(r"^(?:hola,?\s*)?(?:yo\s+)?me llamo\s+[\wÁÉÍÓÚÑáéíóúñ]+(?:\s+[\wÁÉÍÓÚÑáéíóúñ]+)?\s+y\s+soy\s+"
-                r"(?:un\s+|una\s+)?", re.IGNORECASE), ""),
+    (
+        re.compile(
+            r"^(?:hola,?\s*)?(?:yo\s+)?me llamo\s+[\wÁÉÍÓÚÑáéíóúñ]+(?:\s+[\wÁÉÍÓÚÑáéíóúñ]+)?\s+y\s+soy\s+"
+            r"(?:un\s+|una\s+)?",
+            re.IGNORECASE,
+        ),
+        "",
+    ),
     (re.compile(r"^(?:yo\s+)?soy\s+(?:un\s+|una\s+)?", re.IGNORECASE), ""),
     (re.compile(r"^yo\s+", re.IGNORECASE), ""),
     (re.compile(r"^(?:my name is\s+\w+(?:\s+\w+)?\s+and\s+)?(?:i am|i'm)\s+(?:a\s+|an\s+)?", re.IGNORECASE), ""),
@@ -325,23 +389,37 @@ def _fix_first_person(data: dict, lang: str, section_id: str) -> Proposal:
             if pattern.match(sentence):
                 rest = pattern.sub(replacement, sentence, count=1).strip()
                 if rest and rest != sentence:
-                    proposal.changes.append(Change("modify", where, target, before=sentence,
-                                                   after=rest[:1].upper() + rest[1:]))
+                    proposal.changes.append(
+                        Change("modify", where, target, before=sentence, after=rest[:1].upper() + rest[1:])
+                    )
                 break
     return proposal
 
 
 def _fix_dates_order(data: dict, item_id: str) -> Proposal:
     section, item = _item(data, item_id)
-    if not item:
+    if section is None or item is None:
         return Proposal()
     where = f"{section['title']} · {_item_label(section, item)}"
-    return Proposal([Change("modify", where, {"kind": "item", "section": section["id"], "item": item_id,
-                                              "fields": {"start": item.get("end", ""), "end": item.get("start", "")},
-                                              "expect": {"start": item.get("start", ""), "end": item.get("end", "")}},
-                            before=f"Inicio {item.get('start')} · Fin {item.get('end')}",
-                            after=f"Inicio {item.get('end')} · Fin {item.get('start')}", editable=False)],
-                    note="Parece que inicio y fin están intercambiados. Si no es así, corrige las fechas a mano.")
+    return Proposal(
+        [
+            Change(
+                "modify",
+                where,
+                {
+                    "kind": "item",
+                    "section": section["id"],
+                    "item": item_id,
+                    "fields": {"start": item.get("end", ""), "end": item.get("start", "")},
+                    "expect": {"start": item.get("start", ""), "end": item.get("end", "")},
+                },
+                before=f"Inicio {item.get('start')} · Fin {item.get('end')}",
+                after=f"Inicio {item.get('end')} · Fin {item.get('start')}",
+                editable=False,
+            )
+        ],
+        note="Parece que inicio y fin están intercambiados. Si no es así, corrige las fechas a mano.",
+    )
 
 
 def _bullet_score(line: str, lang: str) -> int:
@@ -351,15 +429,17 @@ def _bullet_score(line: str, lang: str) -> int:
 
 def _fix_too_many(data: dict, lang: str, item_id: str) -> Proposal:
     section, item = _item(data, item_id)
-    if not item:
+    if section is None or item is None:
         return Proposal()
     bullets = lines(item.get("bullets", ""))
     where = f"{section['title']} · {_item_label(section, item)}"
     target = {"kind": "bullet", "section": section["id"], "item": item_id}
     ranked = sorted(bullets, key=lambda b: (_bullet_score(b, lang), -len(b)))
-    return Proposal([Change("remove", where, target, before=b) for b in ranked[:max(0, len(bullets) - 6)]],
-                    note="Propuesta: quitar las líneas sin resultados ni cifras. Quédate con las más relevantes "
-                         "para el puesto al que aplicas.")
+    return Proposal(
+        [Change("remove", where, target, before=b) for b in ranked[: max(0, len(bullets) - 6)]],
+        note="Propuesta: quitar las líneas sin resultados ni cifras. Quédate con las más relevantes "
+        "para el puesto al que aplicas.",
+    )
 
 
 async def _rewrite_lines(pairs: list[tuple[dict, dict, str]], lang: str, only_with_result: bool) -> Proposal:
@@ -370,34 +450,44 @@ async def _rewrite_lines(pairs: list[tuple[dict, dict, str]], lang: str, only_wi
         proposal.ai_used = True
     else:
         rewrites = [to_action_line(line, lang) for _, _, line in pairs]
-    for (section, item, line), rewrite in zip(pairs, rewrites):
+    for (section, item, line), rewrite in zip(pairs, rewrites, strict=True):
         if not rewrite or fold(rewrite.rstrip(".")) == fold(line.rstrip(".")):
             continue
         if only_with_result and "[X]" not in rewrite:
             continue
-        proposal.changes.append(Change(
-            "modify", f"{section['title']} · {_item_label(section, item)}",
-            {"kind": "bullet", "section": section["id"], "item": item["id"]}, before=line, after=rewrite))
+        proposal.changes.append(
+            Change(
+                "modify",
+                f"{section['title']} · {_item_label(section, item)}",
+                {"kind": "bullet", "section": section["id"], "item": item["id"]},
+                before=line,
+                after=rewrite,
+            )
+        )
     return proposal
 
 
 async def _fix_weak(data: dict, lang: str, item_id: str) -> Proposal:
     section, item = _item(data, item_id)
-    if not item:
+    if section is None or item is None:
         return Proposal()
-    weak = [b for b in lines(item.get("bullets", ""))
-            if any(fold(b).startswith(w) for w in checks.WEAK_OPENERS.get(lang, checks.WEAK_OPENERS["es"]))]
+    weak = [
+        b
+        for b in lines(item.get("bullets", ""))
+        if any(fold(b).startswith(w) for w in checks.WEAK_OPENERS.get(lang, checks.WEAK_OPENERS["es"]))
+    ]
     proposal = await _rewrite_lines([(section, item, b) for b in weak[:6]], lang, only_with_result=False)
-    proposal.note = ("Versiones con verbo de acción. Si aparece [X], sustitúyelo por una cifra real o borra esa "
-                     "parte.")
+    proposal.note = "Versiones con verbo de acción. Si aparece [X], sustitúyelo por una cifra real o borra esa parte."
     return proposal
 
 
 async def _fix_metrics(data: dict, lang: str) -> Proposal:
     pairs = [(s, i, b) for s, i in _experience_items(data) for b in lines(i.get("bullets", "")) if not has_number(b)]
     proposal = await _rewrite_lines(pairs[:6], lang, only_with_result=True)
-    proposal.note = ("La IA propone dónde encajaría un resultado medible ([X]). Solo tú sabes la cifra real: "
-                     "sustituye los [X] o descarta la propuesta. Nunca inventes datos.")
+    proposal.note = (
+        "La IA propone dónde encajaría un resultado medible ([X]). Solo tú sabes la cifra real: "
+        "sustituye los [X] o descarta la propuesta. Nunca inventes datos."
+    )
     return proposal
 
 
@@ -408,7 +498,7 @@ def _split_long(line: str) -> str:
         if positions:
             cut = min(positions, key=lambda p: abs(p - middle))
             first = line[:cut].rstrip(" ,;.") + "."
-            second = line[cut + len(separator):].strip()
+            second = line[cut + len(separator) :].strip()
             if len(words(first)) >= 5 and len(words(second)) >= 5:
                 return f"{first}\n{second[:1].upper()}{second[1:]}"
     return ""
@@ -416,7 +506,7 @@ def _split_long(line: str) -> str:
 
 def _fix_long_bullet(data: dict, item_id: str) -> Proposal:
     section, item = _item(data, item_id)
-    if not item:
+    if section is None or item is None:
         return Proposal()
     target = {"kind": "bullet", "section": section["id"], "item": item_id}
     where = f"{section['title']} · {_item_label(section, item)}"
@@ -435,53 +525,97 @@ def _fix_order(data: dict) -> Proposal:
         items = section.get("items", [])
         ordered = sorted(items, key=lambda i: (bool(i.get("current")), i.get("start") or ""), reverse=True)
         if [i["id"] for i in ordered] != [i["id"] for i in items]:
-            proposal.changes.append(Change(
-                "modify", section["title"], {"kind": "order", "section": section["id"],
-                                             "order": [i["id"] for i in ordered]},
-                before="\n".join(_item_label(section, i) for i in items),
-                after="\n".join(_item_label(section, i) for i in ordered), editable=False))
+            proposal.changes.append(
+                Change(
+                    "modify",
+                    section["title"],
+                    {"kind": "order", "section": section["id"], "order": [i["id"] for i in ordered]},
+                    before="\n".join(_item_label(section, i) for i in items),
+                    after="\n".join(_item_label(section, i) for i in ordered),
+                    editable=False,
+                )
+            )
     return proposal
 
 
-MONTH_WORDS = {"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
-               "noviembre", "diciembre", "january", "february", "march", "april", "june", "july", "august",
-               "september", "october", "november", "december", "desde", "durante", "tambien", "ademas", "para"}
+MONTH_WORDS = {
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+    "january",
+    "february",
+    "march",
+    "april",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "desde",
+    "durante",
+    "tambien",
+    "ademas",
+    "para",
+}
 
 
 async def _fix_skills_add(data: dict, lang: str) -> Proposal:
-    proposal = Proposal(note="Habilidades que aparecen en tu experiencia pero no en la lista. Añade solo las que "
-                             "domines y sean relevantes para el puesto.")
+    proposal = Proposal(
+        note="Habilidades que aparecen en tu experiencia pero no en la lista. Añade solo las que "
+        "domines y sean relevantes para el puesto."
+    )
     known = {fold(s) for s in _skills(data)}
     bullets = _all_bullets(data)[:15]
     found: list[str] = []
     if settings.AI_ENABLED and bullets:
         sem = asyncio.Semaphore(settings.AI_CONCURRENCY)
         answers = await asyncio.gather(*(ai._extract(sem, "skills", b) for b in bullets))
-        for line, answer in zip(bullets, answers):
+        for line, answer in zip(bullets, answers, strict=True):
             found += [s for s in ai.grounded_spans(answer, line) if len(s.split()) <= 3]
         proposal.ai_used = True
     summary = " ".join(s.get("text", "") for s in _sections(data, "summary"))
     # Technologies listed in each job come first: the user already wrote them.
-    technologies = [t for s in data.get("sections", []) if not s.get("hidden") for i in s.get("items", [])
-                    for t in split_keywords(i.get("technologies", ""))]
-    found = technologies + found + _candidates_from_offer("\n".join(bullets + [summary]))
+    technologies = [
+        t
+        for s in data.get("sections", [])
+        if not s.get("hidden")
+        for i in s.get("items", [])
+        for t in split_keywords(i.get("technologies", ""))
+    ]
+    found = technologies + found + _candidates_from_offer("\n".join([*bullets, summary]))
     seen: set[str] = set()
     for skill in found:
         key = fold(skill)
-        if (len(skill) < 2 or key in known or key in seen or key in STOPWORDS or key in MONTH_WORDS
-                or skill.isdigit()):
+        if len(skill) < 2 or key in known or key in seen or key in STOPWORDS or key in MONTH_WORDS or skill.isdigit():
             continue
         seen.add(key)
         proposal.changes.append(Change("add", "Habilidades", {"kind": "skill"}, after=skill, editable=False))
     if not proposal.changes:
-        proposal.note = ("No hemos encontrado habilidades nuevas en tu experiencia. Añade las herramientas y "
-                         "conocimientos que usas, con los mismos términos que las ofertas.")
+        proposal.note = (
+            "No hemos encontrado habilidades nuevas en tu experiencia. Añade las herramientas y "
+            "conocimientos que usas, con los mismos términos que las ofertas."
+        )
     return proposal
 
 
 def _skill_items(data: dict) -> list[tuple[dict, dict, str]]:
-    return [(s, i, k) for s in _sections(data, "skills") for i in s.get("items", [])
-            for k in split_keywords(i.get("keywords"))]
+    return [
+        (s, i, k)
+        for s in _sections(data, "skills")
+        for i in s.get("items", [])
+        for k in split_keywords(i.get("keywords"))
+    ]
 
 
 def _fix_skills_dupes(data: dict) -> Proposal:
@@ -489,9 +623,15 @@ def _fix_skills_dupes(data: dict) -> Proposal:
     proposal = Proposal(note="Se mantiene la primera aparición de cada habilidad.")
     for section, item, skill in _skill_items(data):
         if fold(skill) in seen:
-            proposal.changes.append(Change("remove", section["title"], {"kind": "skill", "section": section["id"],
-                                                                        "item": item["id"]},
-                                           before=skill, editable=False))
+            proposal.changes.append(
+                Change(
+                    "remove",
+                    section["title"],
+                    {"kind": "skill", "section": section["id"], "item": item["id"]},
+                    before=skill,
+                    editable=False,
+                )
+            )
         seen.add(fold(skill))
     return proposal
 
@@ -499,23 +639,39 @@ def _fix_skills_dupes(data: dict) -> Proposal:
 def _fix_skills_many(data: dict) -> Proposal:
     evidence = fold(" ".join(_all_bullets(data) + [s.get("text", "") for s in _sections(data, "summary")]))
     entries = _skill_items(data)
-    proposal = Proposal(note="Propuesta: quitar las habilidades que no aparecen en ningún logro ni en el perfil. "
-                             "Conserva las que pida la oferta aunque no las menciones.")
+    proposal = Proposal(
+        note="Propuesta: quitar las habilidades que no aparecen en ningún logro ni en el perfil. "
+        "Conserva las que pida la oferta aunque no las menciones."
+    )
     removable = [e for e in entries if fold(e[2]) not in evidence]
-    for section, item, skill in removable[:max(0, len(entries) - 25)]:
-        proposal.changes.append(Change("remove", section["title"], {"kind": "skill", "section": section["id"],
-                                                                    "item": item["id"]}, before=skill,
-                                       editable=False))
+    for section, item, skill in removable[: max(0, len(entries) - 25)]:
+        proposal.changes.append(
+            Change(
+                "remove",
+                section["title"],
+                {"kind": "skill", "section": section["id"], "item": item["id"]},
+                before=skill,
+                editable=False,
+            )
+        )
     return proposal
 
 
 def _fix_languages(lang: str) -> Proposal:
     language, level = ("Español", "Nativo") if lang != "en" else ("English", "Native")
-    return Proposal([Change("add", "Idiomas", {"kind": "new_item", "section_type": "languages",
-                                               "fields": {"language": language, "level": level}},
-                            after=f"{language} · {level}", editable=False)],
-                    note="Hemos supuesto tu idioma nativo por el idioma del CV. Añade también tu nivel de inglés u "
-                         "otros idiomas (A1-C2).")
+    return Proposal(
+        [
+            Change(
+                "add",
+                "Idiomas",
+                {"kind": "new_item", "section_type": "languages", "fields": {"language": language, "level": level}},
+                after=f"{language} · {level}",
+                editable=False,
+            )
+        ],
+        note="Hemos supuesto tu idioma nativo por el idioma del CV. Añade también tu nivel de inglés u "
+        "otros idiomas (A1-C2).",
+    )
 
 
 def _text_fields(data: dict):
@@ -530,8 +686,11 @@ def _text_fields(data: dict):
                 yield {"kind": "text", "section": section["id"]}, section.get("title", ""), sentence
         for item in section.get("items", []):
             for line in lines(item.get("bullets", "")):
-                yield ({"kind": "bullet", "section": section["id"], "item": item["id"]},
-                       f"{section.get('title', '')} · {_item_label(section, item)}", line)
+                yield (
+                    {"kind": "bullet", "section": section["id"], "item": item["id"]},
+                    f"{section.get('title', '')} · {_item_label(section, item)}",
+                    line,
+                )
 
 
 def _fix_symbols(data: dict) -> Proposal:
@@ -544,8 +703,10 @@ def _fix_symbols(data: dict) -> Proposal:
 
 
 def _fix_sensitive(data: dict, lang: str) -> Proposal:
-    proposal = Proposal(note="Estos datos no son necesarios y pueden introducir sesgos. Quítalos salvo que la "
-                             "oferta los pida expresamente.")
+    proposal = Proposal(
+        note="Estos datos no son necesarios y pueden introducir sesgos. Quítalos salvo que la "
+        "oferta los pida expresamente."
+    )
     words_ = checks.SENSITIVE.get(lang, checks.SENSITIVE["es"])
     for target, where, value in _text_fields(data):
         if any(f" {w}" in f" {fold(value)}" for w in words_):
@@ -559,10 +720,19 @@ def _fix_title(data: dict, section_id: str) -> Proposal:
     if not section:
         return Proposal()
     standard = SECTION_TYPES[section["type"]]["default_title"]
-    return Proposal([Change("modify", "Título de sección", {"kind": "title", "section": section_id},
-                            before=section.get("title", ""), after=standard)],
-                    note="Un título estándar ayuda a que el ATS reconozca la sección. Puedes escribir otro "
-                         "título estándar si encaja mejor.")
+    return Proposal(
+        [
+            Change(
+                "modify",
+                "Título de sección",
+                {"kind": "title", "section": section_id},
+                before=section.get("title", ""),
+                after=standard,
+            )
+        ],
+        note="Un título estándar ayuda a que el ATS reconozca la sección. Puedes escribir otro "
+        "título estándar si encaja mejor.",
+    )
 
 
 async def propose(finding: dict, data: dict, lang: str) -> Proposal:
@@ -627,10 +797,14 @@ def propose_tailoring(data: dict, info, lang: str) -> Proposal:
     """Changes that adapt the CV to an analysed job offer (``offers.OfferInfo``). Nothing is invented:
     missing requirements are offered one by one so the user only adds what is true."""
     es = lang != "en"
-    proposal = Proposal(ai_used=info.ai_used, note=(
-        "Revisa cada cambio y aplica solo los que sean ciertos. Al aplicar varios de golpe se guarda antes la "
-        "versión actual (puedes recuperarla en «Versión anterior»). Si quieres conservar este CV tal cual, "
-        "duplícalo antes desde «Mis CVs»."))
+    proposal = Proposal(
+        ai_used=info.ai_used,
+        note=(
+            "Revisa cada cambio y aplica solo los que sean ciertos. Al aplicar varios de golpe se guarda antes la "
+            "versión actual (puedes recuperarla en «Versión anterior»). Si quieres conservar este CV tal cual, "
+            "duplícalo antes desde «Mis CVs»."
+        ),
+    )
     personal = data.get("personal", {})
     skills = _skills(data)
     offer_terms = info.keywords
@@ -639,15 +813,24 @@ def propose_tailoring(data: dict, info, lang: str) -> Proposal:
         top = [s for s in skills if any(fold(k) == fold(s) for k in info.present)][:3]
         headline = f"{info.job_title} | {', '.join(top)}" if top else info.job_title
         if fold(headline) != fold(personal.get("headline", "")):
-            proposal.changes.append(Change("modify" if personal.get("headline") else "add",
-                                           "Datos personales · Titular", {"kind": "personal", "field": "headline"},
-                                           before=personal.get("headline", ""), after=headline))
+            proposal.changes.append(
+                Change(
+                    "modify" if personal.get("headline") else "add",
+                    "Datos personales · Titular",
+                    {"kind": "personal", "field": "headline"},
+                    before=personal.get("headline", ""),
+                    after=headline,
+                )
+            )
         target, where = _summary_target(data)
         summary = fold(" ".join(s.get("text", "") for s in _sections(data, "summary")))
         if fold(info.job_title) not in summary:
             at = f" en {info.company}" if es and info.company else (f" at {info.company}" if info.company else "")
-            sentence = (f"Objetivo: incorporarme como {info.job_title}{at}." if es
-                        else f"Goal: joining{at} as {info.job_title}.")
+            sentence = (
+                f"Objetivo: incorporarme como {info.job_title}{at}."
+                if es
+                else f"Goal: joining{at} as {info.job_title}."
+            )
             proposal.changes.append(Change("add", where, target, after=sentence))
 
     for section in _sections(data, "skills"):
@@ -655,16 +838,27 @@ def propose_tailoring(data: dict, info, lang: str) -> Proposal:
             current = split_keywords(item.get("keywords", ""))
             ordered = _reorder(current, info.present)
             if ordered != current:
-                proposal.changes.append(Change(
-                    "modify", f"{section['title']} · orden", {"kind": "item", "section": section["id"],
-                                                              "item": item["id"],
-                                                              "fields": {"keywords": ", ".join(ordered)},
-                                                              "expect": {"keywords": item.get("keywords", "")}},
-                    before=", ".join(current), after=", ".join(ordered), editable=False))
+                proposal.changes.append(
+                    Change(
+                        "modify",
+                        f"{section['title']} · orden",
+                        {
+                            "kind": "item",
+                            "section": section["id"],
+                            "item": item["id"],
+                            "fields": {"keywords": ", ".join(ordered)},
+                            "expect": {"keywords": item.get("keywords", "")},
+                        },
+                        before=", ".join(current),
+                        after=", ".join(ordered),
+                        editable=False,
+                    )
+                )
 
     for keyword in info.missing[:10]:
-        proposal.changes.append(Change("add", "Habilidades (solo si la tienes)", {"kind": "skill"}, after=keyword,
-                                       editable=False))
+        proposal.changes.append(
+            Change("add", "Habilidades (solo si la tienes)", {"kind": "skill"}, after=keyword, editable=False)
+        )
 
     reordered = 0
     for section, item in _experience_items(data):
@@ -672,11 +866,22 @@ def propose_tailoring(data: dict, info, lang: str) -> Proposal:
         ordered = _reorder(rows, offer_terms)
         if ordered != rows and reordered < 3:
             reordered += 1
-            proposal.changes.append(Change(
-                "modify", f"{section['title']} · {_item_label(section, item)} · orden de logros",
-                {"kind": "item", "section": section["id"], "item": item["id"],
-                 "fields": {"bullets": "\n".join(ordered)}, "expect": {"bullets": item.get("bullets", "")}},
-                before="\n".join(rows), after="\n".join(ordered), editable=False))
+            proposal.changes.append(
+                Change(
+                    "modify",
+                    f"{section['title']} · {_item_label(section, item)} · orden de logros",
+                    {
+                        "kind": "item",
+                        "section": section["id"],
+                        "item": item["id"],
+                        "fields": {"bullets": "\n".join(ordered)},
+                        "expect": {"bullets": item.get("bullets", "")},
+                    },
+                    before="\n".join(rows),
+                    after="\n".join(ordered),
+                    editable=False,
+                )
+            )
 
     if not proposal.changes:
         proposal.note = "Tu CV ya está alineado con esta oferta: no hay cambios que proponer."

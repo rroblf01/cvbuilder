@@ -1,34 +1,49 @@
 {% extends "base.html" %}
 {% block title %}Mi cuenta{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div>
-    <h1>Mi cuenta</h1>
-    <p class="muted">{{ user.get_username }}{% if user.email %} · {{ user.email }}{% endif %} · desde {{ user.date_joined|date:"F Y" }}</p>
+  <div class="page-head">
+    <div>
+      <h1>Mi cuenta</h1>
+      <p class="muted">{{ user.get_username }}{% if user.email %} · {{ user.email }}{% endif %} · desde {{ user.date_joined|date:"F Y" }}</p>
+    </div>
+    <a class="btn btn-ghost" href="{% url 'cvs:list' %}">← Mis CVs</a>
   </div>
-  <a class="btn btn-ghost" href="{% url 'cvs:list' %}">← Mis CVs</a>
-</div>
-
-<section class="card account-card">
-  <h2>Descargar mis datos</h2>
-  <p class="muted">Un archivo JSON con todo lo que guardamos sobre ti: datos de la cuenta, tus {{ cv_count }} CV{{ cv_count|pluralize }}
-    (contenido, versión anterior, fotos y enlaces públicos). Puedes guardarlo como copia o llevártelo a otro sitio.</p>
-  <a class="btn" href="{% url 'accounts:export' %}">Descargar mis datos</a>
-</section>
-
-<section class="card account-card danger-zone">
-  <h2>Borrar mi cuenta</h2>
-  <p class="muted">Se borrarán tu cuenta, tus {{ cv_count }} CV{{ cv_count|pluralize }}, sus fotos
-    {% if public_count %}y {{ public_count }} enlace{{ public_count|pluralize }} público{{ public_count|pluralize }} (dejará{{ public_count|pluralize:"n" }} de funcionar){% endif %}.
-    No se puede deshacer: descarga antes tus datos si los quieres conservar.</p>
-  <form method="post" action="{% url 'accounts:delete' %}" class="stack account-delete"
-        data-confirm="¿Seguro? Se borrará todo y no se puede deshacer.">
-    {% csrf_token %}
-    <label class="field"><span>Tu contraseña</span>
-      <input type="password" name="password" autocomplete="current-password" required></label>
-    <label class="field"><span>Escribe BORRAR para confirmar</span>
-      <input type="text" name="confirm" autocomplete="off" required pattern="[Bb][Oo][Rr][Rr][Aa][Rr]"></label>
-    <button class="btn btn-danger" type="submit">Borrar mi cuenta definitivamente</button>
-  </form>
-</section>
+  <section class="card account-card">
+    <h2>Descargar mis datos</h2>
+    <p class="muted">
+      Un archivo JSON con todo lo que guardamos sobre ti: datos de la cuenta, tus {{ cv_count }} CV{{ cv_count|pluralize }}
+      (contenido, versión anterior, fotos y enlaces públicos). Puedes guardarlo como copia o llevártelo a otro sitio.
+    </p>
+    <a class="btn" href="{% url 'accounts:export' %}">Descargar mis datos</a>
+  </section>
+  <section class="card account-card danger-zone">
+    <h2>Borrar mi cuenta</h2>
+    <p class="muted">
+      Se borrarán tu cuenta, tus {{ cv_count }} CV{{ cv_count|pluralize }}, sus fotos
+      {% if public_count %}y {{ public_count }} enlace{{ public_count|pluralize }} público{{ public_count|pluralize }} (dejará{{ public_count|pluralize:"n" }} de funcionar){% endif %}.
+      No se puede deshacer: descarga antes tus datos si los quieres conservar.
+    </p>
+    <form method="post"
+          action="{% url 'accounts:delete' %}"
+          class="stack account-delete"
+          data-confirm="¿Seguro? Se borrará todo y no se puede deshacer.">
+      {% csrf_token %}
+      <label class="field">
+        <span>Tu contraseña</span>
+        <input type="password"
+               name="password"
+               autocomplete="current-password"
+               required>
+      </label>
+      <label class="field">
+        <span>Escribe BORRAR para confirmar</span>
+        <input type="text"
+               name="confirm"
+               autocomplete="off"
+               required
+               pattern="[Bb][Oo][Rr][Rr][Aa][Rr]">
+      </label>
+      <button class="btn btn-danger" type="submit">Borrar mi cuenta definitivamente</button>
+    </form>
+  </section>
 {% endblock %}

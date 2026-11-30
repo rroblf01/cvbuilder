@@ -21,13 +21,14 @@ The result is a draft. The user is told to review it in the editor.
 
 import asyncio
 import concurrent.futures
-import multiprocessing
-import threading
 import io
 import logging
+import multiprocessing
 import re
+import threading
 import unicodedata
 from dataclasses import dataclass, field
+from typing import Any
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
@@ -35,7 +36,7 @@ from django.conf import settings
 from . import ai
 from .photos import extract_photo
 from .structures import DEFAULT_DESIGN, SECTION_TYPES, empty_item, new_section
-from .textutils import EMAIL_RE, fold, split_keywords, words
+from .textutils import EMAIL_RE, fold, words
 
 logger = logging.getLogger(__name__)
 
@@ -61,23 +62,23 @@ GAP_RE = re.compile(r" {3,}")
 
 def _find_column(lines: list[str]) -> int | None:
     """Character position where a right column starts, if the page has two columns."""
-    content = [l for l in lines if l.strip()]
+    content = [ln for ln in lines if ln.strip()]
     if len(content) < 8:
         return None
-    width = max(len(l) for l in content)
+    width = max(len(ln) for ln in content)
     both: dict[int, int] = {}
     for line in content:
         for match in GAP_RE.finditer(line):
             x = match.end()
-            if x < len(line) and line[:match.start()].strip():
+            if x < len(line) and line[: match.start()].strip():
                 both[x] = both.get(x, 0) + 1
     best = None
-    for x, count in both.items():
+    for x in both:
         if not 0.2 * width <= x <= 0.75 * width:
             continue
         # Count neighbours too: layout output jitters by a character or two.
         total = sum(both.get(x + d, 0) for d in (-2, -1, 0, 1, 2))
-        right_only = sum(1 for l in content if abs((len(l) - len(l.lstrip())) - x) <= 2)
+        right_only = sum(1 for ln in content if abs((len(ln) - len(ln.lstrip())) - x) <= 2)
         if total >= max(4, 0.12 * len(content)) and right_only >= 3 and (best is None or total > best[1]):
             best = (x, total)
     return best[0] if best else None
@@ -89,8 +90,8 @@ def _split_at(line: str, column: int) -> tuple[str, str] | None:
     if line.strip() and abs(indent - column) <= 2:
         return "", line.strip()
     for match in GAP_RE.finditer(line):
-        if abs(match.end() - column) <= 2 and line[:match.start()].strip():
-            return line[:match.start()], line[match.end():]
+        if abs(match.end() - column) <= 2 and line[: match.start()].strip():
+            return line[: match.start()], line[match.end() :]
     return None
 
 
@@ -100,16 +101,16 @@ def linearize_page(text: str) -> list[str]:
     column = _find_column(raw)
     if column is None:
         return raw
-    splits = [_split_at(l, column) for l in raw]
+    splits = [_split_at(ln, column) for ln in raw]
     last_right = max(i for i, s in enumerate(splits) if s is not None)
     left, right = [], []
-    for line, split in zip(raw[:last_right + 1], splits[:last_right + 1]):
+    for line, split in zip(raw[: last_right + 1], splits[: last_right + 1], strict=True):
         if split is None:
             left.append(line)
         else:
             left.append(split[0])
             right.append(split[1])
-    return left + right + raw[last_right + 1:]
+    return left + right + raw[last_right + 1 :]
 
 
 def _clean_line(line: str) -> str:
@@ -134,7 +135,7 @@ def extract_pdf(data: bytes) -> PdfContent:
 
 # Much stricter than pypdf's defaults (75 MB per stream): a CV never needs more, and it stops
 # decompression bombs early.
-PYPDF_LIMITS = {
+PYPDF_LIMITS: dict[str, Any] = {
     "maximum_declared_stream_length": 20_000_000,
     "zlib_maximum_output_length": 30_000_000,
     "lzw_maximum_output_length": 30_000_000,
@@ -203,7 +204,8 @@ def _get_pool() -> concurrent.futures.ProcessPoolExecutor:
     with _pool_lock:
         if _pool is None:
             _pool = concurrent.futures.ProcessPoolExecutor(
-                max_workers=PDF_WORKERS, mp_context=multiprocessing.get_context("forkserver"))
+                max_workers=PDF_WORKERS, mp_context=multiprocessing.get_context("forkserver")
+            )
         return _pool
 
 
@@ -236,38 +238,163 @@ async def aextract_pdf(data: bytes) -> PdfContent:
 # --- 2. Deterministic parser -------------------------------------------------------------------
 
 HEADINGS = {
-    "summary": ["presentacion", "perfil", "perfil profesional", "sobre mi", "acerca de mi", "resumen",
-                "resumen profesional", "extracto", "objetivo", "objetivo profesional", "summary", "profile",
-                "about", "about me", "professional summary", "objective"],
-    "experience": ["experiencia", "experiencia profesional", "experiencia laboral", "carrera", "trayectoria",
-                   "trayectoria profesional", "historial laboral", "experience", "work experience",
-                   "professional experience", "employment", "employment history", "work history"],
-    "education": ["educacion", "formacion", "formacion academica", "estudios", "grados", "titulaciones",
-                  "education", "academic background", "studies"],
-    "skills": ["habilidades", "competencias", "aptitudes", "conocimientos", "conocimientos tecnicos",
-               "habilidades tecnicas", "competencias tecnicas", "tecnologias", "tecnologias y herramientas",
-               "herramientas", "stack", "skills", "technical skills", "tools", "technologies", "informatica"],
+    "summary": [
+        "presentacion",
+        "perfil",
+        "perfil profesional",
+        "sobre mi",
+        "acerca de mi",
+        "resumen",
+        "resumen profesional",
+        "extracto",
+        "objetivo",
+        "objetivo profesional",
+        "summary",
+        "profile",
+        "about",
+        "about me",
+        "professional summary",
+        "objective",
+    ],
+    "experience": [
+        "experiencia",
+        "experiencia profesional",
+        "experiencia laboral",
+        "carrera",
+        "trayectoria",
+        "trayectoria profesional",
+        "historial laboral",
+        "experience",
+        "work experience",
+        "professional experience",
+        "employment",
+        "employment history",
+        "work history",
+    ],
+    "education": [
+        "educacion",
+        "formacion",
+        "formacion academica",
+        "estudios",
+        "grados",
+        "titulaciones",
+        "education",
+        "academic background",
+        "studies",
+    ],
+    "skills": [
+        "habilidades",
+        "competencias",
+        "aptitudes",
+        "conocimientos",
+        "conocimientos tecnicos",
+        "habilidades tecnicas",
+        "competencias tecnicas",
+        "tecnologias",
+        "tecnologias y herramientas",
+        "herramientas",
+        "stack",
+        "skills",
+        "technical skills",
+        "tools",
+        "technologies",
+        "informatica",
+    ],
     "languages": ["idiomas", "lenguas", "languages"],
-    "certifications": ["certificados", "certificaciones", "certificaciones y cursos", "cursos",
-                       "formacion complementaria", "licencias y certificaciones", "certifications", "courses",
-                       "licenses", "licenses & certifications"],
+    "certifications": [
+        "certificados",
+        "certificaciones",
+        "certificaciones y cursos",
+        "cursos",
+        "formacion complementaria",
+        "licencias y certificaciones",
+        "certifications",
+        "courses",
+        "licenses",
+        "licenses & certifications",
+    ],
     "projects": ["proyectos", "proyectos personales", "projects", "side projects", "portfolio"],
-    "custom": ["voluntariado", "publicaciones", "premios", "logros", "reconocimientos", "intereses", "aficiones",
-               "volunteering", "publications", "awards", "achievements", "interests", "hobbies"],
-    "contact": ["contacto", "datos personales", "datos de contacto", "mis enlaces", "enlaces", "redes", "contact",
-                "links", "personal details"],
+    "custom": [
+        "voluntariado",
+        "publicaciones",
+        "premios",
+        "logros",
+        "reconocimientos",
+        "intereses",
+        "aficiones",
+        "volunteering",
+        "publications",
+        "awards",
+        "achievements",
+        "interests",
+        "hobbies",
+    ],
+    "contact": [
+        "contacto",
+        "datos personales",
+        "datos de contacto",
+        "mis enlaces",
+        "enlaces",
+        "redes",
+        "contact",
+        "links",
+        "personal details",
+    ],
 }
 HEADING_LOOKUP = {h: kind for kind, names in HEADINGS.items() for h in names}
 # Sub-headings that, inside an entry, introduce a list of tools instead of a new section.
-INLINE_SKILL_HEADINGS = {"tecnologias", "tecnologias y herramientas", "herramientas", "stack", "tools",
-                         "technologies", "tech stack"}
+INLINE_SKILL_HEADINGS = {
+    "tecnologias",
+    "tecnologias y herramientas",
+    "herramientas",
+    "stack",
+    "tools",
+    "technologies",
+    "tech stack",
+}
 
 MONTHS = {
-    "ene": 1, "enero": 1, "jan": 1, "january": 1, "feb": 2, "febrero": 2, "february": 2, "mar": 3, "marzo": 3,
-    "march": 3, "abr": 4, "abril": 4, "apr": 4, "april": 4, "may": 5, "mayo": 5, "jun": 6, "junio": 6, "june": 6,
-    "jul": 7, "julio": 7, "july": 7, "ago": 8, "agosto": 8, "aug": 8, "august": 8, "sep": 9, "sept": 9,
-    "septiembre": 9, "setiembre": 9, "september": 9, "oct": 10, "octubre": 10, "october": 10, "nov": 11,
-    "noviembre": 11, "november": 11, "dic": 12, "diciembre": 12, "dec": 12, "december": 12,
+    "ene": 1,
+    "enero": 1,
+    "jan": 1,
+    "january": 1,
+    "feb": 2,
+    "febrero": 2,
+    "february": 2,
+    "mar": 3,
+    "marzo": 3,
+    "march": 3,
+    "abr": 4,
+    "abril": 4,
+    "apr": 4,
+    "april": 4,
+    "may": 5,
+    "mayo": 5,
+    "jun": 6,
+    "junio": 6,
+    "june": 6,
+    "jul": 7,
+    "julio": 7,
+    "july": 7,
+    "ago": 8,
+    "agosto": 8,
+    "aug": 8,
+    "august": 8,
+    "sep": 9,
+    "sept": 9,
+    "septiembre": 9,
+    "setiembre": 9,
+    "september": 9,
+    "oct": 10,
+    "octubre": 10,
+    "october": 10,
+    "nov": 11,
+    "noviembre": 11,
+    "november": 11,
+    "dic": 12,
+    "diciembre": 12,
+    "dec": 12,
+    "december": 12,
 }
 _MONTH_NAMES = "|".join(sorted(MONTHS, key=len, reverse=True))
 DATE = rf"(?:(?:{_MONTH_NAMES})\.?(?:\s+de)?\s+\d{{4}}|\d{{1,2}}[/.-]\d{{4}}|\d{{4}}[/.-]\d{{1,2}}|\d{{4}})"
@@ -276,18 +403,46 @@ RANGE_RE = re.compile(rf"(?P<start>{DATE})\s*(?:[-–—]|a|al|to|hasta)\s*(?P<e
 SINGLE_DATE_RE = re.compile(rf"^(?:{DATE})(?:\s*\(.*\))?$", re.IGNORECASE)
 # Every repetition is bounded so the regexes stay linear on hostile text (no catastrophic backtracking).
 PHONE_RE = re.compile(r"(?<![\w/])\+?\d[\d\s().-]{7,20}\d(?![\w/])")
-URL_RE = re.compile(r"(?<![\w.@-])(?:https?://)?(?:www\.)?[\w-]{1,63}(?:\.[\w-]{1,63}){0,4}\."
-                    r"(?:com|es|io|dev|net|org|me|red|app|eu|info|co|tech|ai|page|site|xyz|cat|gal|eus|pt|fr|de|uk|us)"
-                    r"\b(?:/[\w./?=&%#-]{0,200})?", re.IGNORECASE)
+URL_RE = re.compile(
+    r"(?<![\w.@-])(?:https?://)?(?:www\.)?[\w-]{1,63}(?:\.[\w-]{1,63}){0,4}\."
+    r"(?:com|es|io|dev|net|org|me|red|app|eu|info|co|tech|ai|page|site|xyz|cat|gal|eus|pt|fr|de|uk|us)"
+    r"\b(?:/[\w./?=&%#-]{0,200})?",
+    re.IGNORECASE,
+)
 EMAIL_FIND_RE = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}")
 MAX_TEXT_CHARS = 200_000  # far more than any CV; caps the work done on hostile PDFs
 MAX_LINE_CHARS = 2_000
 BULLET_RE = re.compile(r"^[•\-–—*·▪◦●►✓]\s*")
 ISSUER_RE = re.compile(r"^(?:emitido por|expedido por|entidad|issued by|issuer)\s*:?\s*", re.IGNORECASE)
-LEVEL_WORDS = ["nativo", "nativa", "lengua materna", "bilingue", "bilingüe", "avanzado", "intermedio", "basico",
-               "básico", "alto", "medio", "bajo", "fluido", "profesional", "native", "bilingual", "fluent",
-               "advanced", "intermediate", "upper intermediate", "basic", "beginner", "elementary", "proficient",
-               "professional working", "limited working", "full professional"]
+LEVEL_WORDS = [
+    "nativo",
+    "nativa",
+    "lengua materna",
+    "bilingue",
+    "bilingüe",
+    "avanzado",
+    "intermedio",
+    "basico",
+    "básico",
+    "alto",
+    "medio",
+    "bajo",
+    "fluido",
+    "profesional",
+    "native",
+    "bilingual",
+    "fluent",
+    "advanced",
+    "intermediate",
+    "upper intermediate",
+    "basic",
+    "beginner",
+    "elementary",
+    "proficient",
+    "professional working",
+    "limited working",
+    "full professional",
+]
 LEVEL_RE = re.compile(r"\b(?:[abc][12]\+?)\b|" + "|".join(re.escape(w) for w in LEVEL_WORDS), re.IGNORECASE)
 ROLE_WORDS = re.compile(
     r"\b(desarrollador|desarrolladora|developer|programador|programadora|ingenier[oa]|engineer|analista|analyst|"
@@ -301,9 +456,11 @@ ROLE_WORDS = re.compile(
     r"aut[oó]nom[oa]|operari[oa]|recepcionista|cociner[oa]|conductor|conductora|electricista|mec[aá]nic[oa])\b",
     re.IGNORECASE,
 )
-INSTITUTION_WORDS = re.compile(r"\b(universidad|university|universitat|escuela|school|college|instituto|institute|"
-                               r"ies|colegio|academia|academy|centro|campus|uned|politecnica|polytechnic)\b",
-                               re.IGNORECASE)
+INSTITUTION_WORDS = re.compile(
+    r"\b(universidad|university|universitat|escuela|school|college|instituto|institute|"
+    r"ies|colegio|academia|academy|centro|campus|uned|politecnica|polytechnic)\b",
+    re.IGNORECASE,
+)
 
 
 def heading_kind(line: str) -> str | None:
@@ -350,8 +507,13 @@ def list_items(line: str) -> list[str]:
 
 def is_title_like(line: str) -> bool:
     text = line.strip()
-    return (0 < len(words(text)) <= 9 and not text.endswith((".", ":", ","))
-            and not is_list_line(text) and not EMAIL_RE.search(text) and not PHONE_RE.search(text))
+    return (
+        0 < len(words(text)) <= 9
+        and not text.endswith((".", ":", ","))
+        and not is_list_line(text)
+        and not EMAIL_RE.search(text)
+        and not PHONE_RE.search(text)
+    )
 
 
 @dataclass
@@ -393,8 +555,12 @@ def parse_lines(content: PdfContent) -> ParsedCV:
         if not line:
             continue
         kind = heading_kind(line)
-        if kind and current and current.kind in ("experience", "education", "projects") \
-                and fold(line).strip(" :") in INLINE_SKILL_HEADINGS:
+        if (
+            kind
+            and current
+            and current.kind in ("experience", "education", "projects")
+            and fold(line).strip(" :") in INLINE_SKILL_HEADINGS
+        ):
             inline_skills = True
             current.lines.append("\x00skills")  # marker for the entry parser
             continue
@@ -419,8 +585,11 @@ def parse_lines(content: PdfContent) -> ParsedCV:
     phones = []
     for m in (m for line in text_lines for m in PHONE_RE.finditer(line)):
         digits = re.sub(r"\D", "", m.group(0))
-        if 9 <= len(digits) <= 15 and not RANGE_RE.search(m.group(0)) and not re.fullmatch(r"\d{4}\s*-\s*\d{4}",
-                                                                                            m.group(0).strip()):
+        if (
+            9 <= len(digits) <= 15
+            and not RANGE_RE.search(m.group(0))
+            and not re.fullmatch(r"\d{4}\s*-\s*\d{4}", m.group(0).strip())
+        ):
             phones.append(m.group(0).strip())
     links = []
     for uri in content.links:
@@ -430,13 +599,18 @@ def parse_lines(content: PdfContent) -> ParsedCV:
             phones.append(uri[4:])
         elif uri.lower().startswith(("http://", "https://")):
             links.append(uri)
-    for line, match in ((line, m) for line in text_lines for m in URL_RE.finditer(line)):
+    for text_line, match in ((t, m) for t in text_lines for m in URL_RE.finditer(t)):
         url = match.group(0).rstrip(".,)")
-        if "@" in line[max(0, match.start() - 1):match.start()] or re.fullmatch(r"[\w-]+\.(?:js|ts|py)", url):
+        if "@" in text_line[max(0, match.start() - 1) : match.start()] or re.fullmatch(r"[\w-]+\.(?:js|ts|py)", url):
             continue
         links.append(url if url.startswith("http") else f"https://{url}")
-    return ParsedCV(top=top, blocks=blocks, emails=list(dict.fromkeys(emails)),
-                    phones=list(dict.fromkeys(phones)), links=_dedupe_links(links))
+    return ParsedCV(
+        top=top,
+        blocks=blocks,
+        emails=list(dict.fromkeys(emails)),
+        phones=list(dict.fromkeys(phones)),
+        links=_dedupe_links(links),
+    )
 
 
 def _dedupe_links(links: list[str]) -> list[str]:
@@ -451,8 +625,11 @@ def _dedupe_links(links: list[str]) -> list[str]:
 
 def split_entries(lines: list[str]) -> tuple[list[str], list[Entry]]:
     """Group the lines of a dated section into entries. Returns (lines before any entry, entries)."""
-    anchors = [i for i, l in enumerate(lines) if RANGE_RE.search(l.replace("\t", " ")) or
-               SINGLE_DATE_RE.match(l.split("\t")[0].strip())]
+    anchors = [
+        i
+        for i, ln in enumerate(lines)
+        if RANGE_RE.search(ln.replace("\t", " ")) or SINGLE_DATE_RE.match(ln.split("\t")[0].strip())
+    ]
     if not anchors:
         return lines, []
     entries: list[Entry] = []
@@ -461,19 +638,23 @@ def split_entries(lines: list[str]) -> tuple[list[str], list[Entry]]:
     for n, anchor in enumerate(anchors):
         # Header: up to 3 title-like lines right above the date line.
         start = anchor
-        while start > consumed_until and anchor - start < 3 and is_title_like(lines[start - 1]) \
-                and lines[start - 1] != "\x00skills":
+        while (
+            start > consumed_until
+            and anchor - start < 3
+            and is_title_like(lines[start - 1])
+            and lines[start - 1] != "\x00skills"
+        ):
             start -= 1
         if n == 0:
             preamble = lines[:start]
         elif entries:
             _fill_body(entries[-1], lines[consumed_until:start])
-        entry = Entry(header=[l.replace("\t", " ") for l in lines[start:anchor]])
+        entry = Entry(header=[ln.replace("\t", " ") for ln in lines[start:anchor]])
         date_line = lines[anchor].replace("\t", "  ")
         if m := RANGE_RE.search(date_line):
             entry.start, _ = parse_month(m.group("start"))
             entry.end, entry.current = parse_month(m.group("end"), is_end=True)
-            rest = (date_line[:m.start()] + " " + date_line[m.end():]).strip()
+            rest = (date_line[: m.start()] + " " + date_line[m.end() :]).strip()
         else:
             first = lines[anchor].split("\t")[0]
             entry.start, _ = parse_month(re.sub(r"\(.*\)", "", first))
@@ -506,7 +687,7 @@ def _fill_body(entry: Entry, lines: list[str]) -> None:
 
 def to_bullets(lines: list[str], limit: int = 10) -> list[str]:
     """Join wrapped lines; split into bullets (explicit bullet marks or sentences)."""
-    if any(BULLET_RE.match(l) for l in lines):
+    if any(BULLET_RE.match(ln) for ln in lines):
         bullets: list[str] = []
         for line in lines:
             if BULLET_RE.match(line) or not bullets:
@@ -544,29 +725,43 @@ IMPORT_TASKS = {
     "role": ai.Task(
         "Copy the job title (position) from the CV entry header, using its exact words. Company names are not "
         "job titles. If there is no job title, answer NONE.",
-        (("Acme Corp\nSenior Data Analyst", "Senior Data Analyst"),
-         ("Enfermera de quirófano\nHospital La Paz", "Enfermera de quirófano"),
-         ("Mercadona", ai.NONE), ("Camarero · Restaurante El Puerto", "Camarero"),
-         ("Google\nSoftware Engineer", "Software Engineer"),
-         ("Profesora de inglés en Academia Lingua", "Profesora de inglés"))),
+        (
+            ("Acme Corp\nSenior Data Analyst", "Senior Data Analyst"),
+            ("Enfermera de quirófano\nHospital La Paz", "Enfermera de quirófano"),
+            ("Mercadona", ai.NONE),
+            ("Camarero · Restaurante El Puerto", "Camarero"),
+            ("Google\nSoftware Engineer", "Software Engineer"),
+            ("Profesora de inglés en Academia Lingua", "Profesora de inglés"),
+        ),
+    ),
     "degree": ai.Task(
         "Copy the degree or qualification name from the education entry, using its exact words. Schools and "
         "universities are not degrees. If there is none, answer NONE.",
-        (("Universidad de Sevilla\nGrado en Derecho", "Grado en Derecho"),
-         ("Máster en Marketing Digital\nESIC", "Máster en Marketing Digital"),
-         ("IES Ramiro de Maeztu", ai.NONE), ("MIT\nBSc Computer Science", "BSc Computer Science"))),
+        (
+            ("Universidad de Sevilla\nGrado en Derecho", "Grado en Derecho"),
+            ("Máster en Marketing Digital\nESIC", "Máster en Marketing Digital"),
+            ("IES Ramiro de Maeztu", ai.NONE),
+            ("MIT\nBSc Computer Science", "BSc Computer Science"),
+        ),
+    ),
     "name": ai.Task(
         "Copy the full name of the person from the top of the CV, using its exact words. If there is none, "
         "answer NONE.",
-        (("Laura\nMartín Gómez\nDISEÑADORA UX\nlaura@mail.com", "Laura Martín Gómez"),
-         ("CURRICULUM VITAE\nJohn Smith\nSales Manager", "John Smith"),
-         ("Perfil\nDesarrollador web", ai.NONE))),
+        (
+            ("Laura\nMartín Gómez\nDISEÑADORA UX\nlaura@mail.com", "Laura Martín Gómez"),
+            ("CURRICULUM VITAE\nJohn Smith\nSales Manager", "John Smith"),
+            ("Perfil\nDesarrollador web", ai.NONE),
+        ),
+    ),
     "headline": ai.Task(
         "Copy the professional headline or job title written at the top of the CV, using its exact words. "
         "If there is none, answer NONE.",
-        (("Laura\nMartín Gómez\nDISEÑADORA UX\nlaura@mail.com", "DISEÑADORA UX"),
-         ("CURRICULUM VITAE\nJohn Smith\nSales Manager | B2B", "Sales Manager | B2B"),
-         ("Pedro Ruiz\npedro@mail.com\n600 000 000", ai.NONE))),
+        (
+            ("Laura\nMartín Gómez\nDISEÑADORA UX\nlaura@mail.com", "DISEÑADORA UX"),
+            ("CURRICULUM VITAE\nJohn Smith\nSales Manager | B2B", "Sales Manager | B2B"),
+            ("Pedro Ruiz\npedro@mail.com\n600 000 000", ai.NONE),
+        ),
+    ),
 }
 ai.TASKS.update(IMPORT_TASKS)
 
@@ -584,22 +779,33 @@ def _pick_line(answer: str | None, candidates: list[str]) -> str | None:
 def _smart_case(text: str) -> str:
     """'PYTHON BACKEND DEVELOPER' -> 'Python Backend Developer' (only for all-caps text)."""
     if text.isupper() and len(text) > 3:
-        return " ".join(w if len(w) <= 3 and w.isalpha() and w in {"UX", "UI", "QA", "IT", "HR", "SAP", "AWS",
-                                                                      "SEO", "CEO", "CTO", "B2B", "B2C"}
-                        else w.capitalize() for w in text.split())
+        return " ".join(
+            w
+            if len(w) <= 3
+            and w.isalpha()
+            and w in {"UX", "UI", "QA", "IT", "HR", "SAP", "AWS", "SEO", "CEO", "CTO", "B2B", "B2C"}
+            else w.capitalize()
+            for w in text.split()
+        )
     return text
 
 
 def _continues(line: str, previous: str) -> bool:
     """A wrapped continuation of a short top line (same case style, no data)."""
-    return (bool(line) and len(words(line)) <= 3 and not any(c.isdigit() for c in line) and "@" not in line
-            and heading_kind(line) is None and line.isupper() == previous.isupper())
+    return (
+        bool(line)
+        and len(words(line)) <= 3
+        and not any(c.isdigit() for c in line)
+        and "@" not in line
+        and heading_kind(line) is None
+        and line.isupper() == previous.isupper()
+    )
 
 
 def _top_candidates(parsed: ParsedCV) -> list[str]:
     """Lines before the first section plus contact blocks (name, headline, location live there)."""
-    lines = parsed.top[:15] + [l for b in parsed.blocks if b.kind == "contact" for l in b.lines[:10]]
-    return [l.replace("\t", " ") for l in lines]
+    lines = parsed.top[:15] + [ln for b in parsed.blocks if b.kind == "contact" for ln in b.lines[:10]]
+    return [ln.replace("\t", " ") for ln in lines]
 
 
 @dataclass
@@ -643,7 +849,7 @@ async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict
             report.ai_used = any(a is not None for a in answers)
         except TimeoutError:
             report.warnings.append("La IA ha tardado demasiado; se han usado solo reglas.")
-    ai_answer = {(task, id(target)): answer for (task, target, _), answer in zip(jobs, answers)}
+    ai_answer = {(task, id(target)): answer for (task, target, _), answer in zip(jobs, answers, strict=True)}
     data = await sync_to_async(_assemble, thread_sensitive=False)(parsed, top, dated, ai_answer, report)
     return data, report
 
@@ -652,24 +858,41 @@ def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: 
     # --- Personal data ---
     name = _pick_line(ai_answer.get(("name", id(None))), top)
     if not name:  # heuristic: first line with 2-4 capitalised words and no digits
-        name = next((l for l in top if 1 <= len(l.split()) <= 4 and not any(c.isdigit() for c in l)
-                     and "@" not in l and heading_kind(l) is None and not URL_RE.search(l)), "")
+        name = next(
+            (
+                ln
+                for ln in top
+                if 1 <= len(ln.split()) <= 4
+                and not any(c.isdigit() for c in ln)
+                and "@" not in ln
+                and heading_kind(ln) is None
+                and not URL_RE.search(ln)
+            ),
+            "",
+        )
     if name and name in top:
         idx = top.index(name)
         if idx + 1 < len(top) and _continues(top[idx + 1], name) and not ROLE_WORDS.search(top[idx + 1]):
             name = f"{name} {top[idx + 1]}"
     headline = _pick_line(ai_answer.get(("headline", id(None))), top)
-    if headline and fold(headline) in fold(name or "") or headline and fold(name or "") in fold(headline):
+    if (headline and fold(headline) in fold(name or "")) or (headline and fold(name or "") in fold(headline)):
         headline = None
     if not headline:
-        headline = next((l for l in top if ROLE_WORDS.search(l) and fold(l) not in fold(name or "")
-                         and "@" not in l), "")
+        headline = next(
+            (ln for ln in top if ROLE_WORDS.search(ln) and fold(ln) not in fold(name or "") and "@" not in ln), ""
+        )
     if headline and headline in top:
         idx = top.index(headline)
         if idx + 1 < len(top) and _continues(top[idx + 1], headline):
             headline = f"{headline} {top[idx + 1]}"
-    location = next((l for l in top if re.fullmatch(r"[A-ZÁÉÍÓÚÑ][\wÁÉÍÓÚÑáéíóúñ .'-]+,\s*[A-ZÁÉÍÓÚÑ][\w .'-]+", l)
-                     and l != name), "")
+    location = next(
+        (
+            ln
+            for ln in top
+            if re.fullmatch(r"[A-ZÁÉÍÓÚÑ][\wÁÉÍÓÚÑáéíóúñ .'-]+,\s*[A-ZÁÉÍÓÚÑ][\w .'-]+", ln) and ln != name
+        ),
+        "",
+    )
 
     personal = {
         "full_name": _smart_case(name or "")[:200],
@@ -715,8 +938,12 @@ def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: 
                     continue
                 if is_list_line(flat):
                     skills += list_items(flat)
-                elif len(words(flat)) <= 4 and not flat.isupper() and not flat.endswith(":") \
-                        and not URL_RE.fullmatch(flat):
+                elif (
+                    len(words(flat)) <= 4
+                    and not flat.isupper()
+                    and not flat.endswith(":")
+                    and not URL_RE.fullmatch(flat)
+                ):
                     skills.append(flat.strip(" .•-"))
             continue
         if kind == "languages":
@@ -735,34 +962,54 @@ def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: 
             if kind == "experience":
                 role = _choose(header, ai_answer.get(("role", id(entry))), ROLE_WORDS)
                 others = [h for h in header if h != role]
-                item.update(role=role, organization=" · ".join(others)[:200], bullets="\n".join(bullets),
-                            technologies=_technologies(entry))
+                item.update(
+                    role=role,
+                    organization=" · ".join(others)[:200],
+                    bullets="\n".join(bullets),
+                    technologies=_technologies(entry),
+                )
                 if entry.extra:
                     item["location"] = entry.extra[0][:200]
             elif kind == "education":
                 institution_first = [h for h in header if INSTITUTION_WORDS.search(h)]
-                degree = _choose([h for h in header if h not in institution_first] or header,
-                                 ai_answer.get(("degree", id(entry))), None)
+                degree = _choose(
+                    [h for h in header if h not in institution_first] or header,
+                    ai_answer.get(("degree", id(entry))),
+                    None,
+                )
                 if len(header) == 1 and " - " in header[0]:
                     degree, _, institution = header[0].partition(" - ")
                 else:
                     institution = " · ".join(h for h in header if h != degree)
-                item.update(degree=degree[:200], institution=institution[:200], bullets="\n".join(bullets),
-                            technologies=_technologies(entry))
+                item.update(
+                    degree=degree[:200],
+                    institution=institution[:200],
+                    bullets="\n".join(bullets),
+                    technologies=_technologies(entry),
+                )
             elif kind == "certifications":
-                issuer = next((ISSUER_RE.sub("", l) for l in header + entry.body if ISSUER_RE.match(l)), "")
+                issuer = next((ISSUER_RE.sub("", ln) for ln in header + entry.body if ISSUER_RE.match(ln)), "")
                 names = [h for h in header if not ISSUER_RE.match(h)]
-                item.update(name=(names[0] if names else "")[:200],
-                            issuer=(issuer or (names[1] if len(names) > 1 else ""))[:200])
+                item.update(
+                    name=(names[0] if names else "")[:200],
+                    issuer=(issuer or (names[1] if len(names) > 1 else ""))[:200],
+                )
             elif kind == "projects":
-                item.update(name=" · ".join(header)[:200], bullets="\n".join(bullets),
-                            end=entry.end if not entry.current else "", current=entry.current,
-                            technologies=_technologies(entry))
+                item.update(
+                    name=" · ".join(header)[:200],
+                    bullets="\n".join(bullets),
+                    end=entry.end if not entry.current else "",
+                    current=entry.current,
+                    technologies=_technologies(entry),
+                )
             else:  # custom
-                item.update(title=(header[0] if header else "")[:200],
-                            subtitle=" · ".join(header[1:])[:200], bullets="\n".join(bullets))
+                item.update(
+                    title=(header[0] if header else "")[:200],
+                    subtitle=" · ".join(header[1:])[:200],
+                    bullets="\n".join(bullets),
+                )
             section["items"].append(item)
-        loose = [l.replace("\t", " ") for l in preamble if l != "\x00skills"]
+        loose = [ln.replace("\t", " ") for ln in preamble if ln != "\x00skills"]
         if not entries and loose:
             # No dates: keep the text so nothing is lost (certifications/projects/custom as one entry per line).
             if kind in ("certifications", "projects", "custom"):
@@ -782,8 +1029,7 @@ def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: 
                     section["items"].append(item)
 
     if skills:
-        unique = list(dict.fromkeys(s for s in skills if 1 < len(s) <= 40 and not URL_RE.fullmatch(s)
-                                    and "@" not in s))
+        unique = list(dict.fromkeys(s for s in skills if 1 < len(s) <= 40 and not URL_RE.fullmatch(s) and "@" not in s))
         # Case-insensitive dedupe keeping the first spelling.
         seen, final = set(), []
         for s in unique:
@@ -804,22 +1050,37 @@ def _assemble(parsed: ParsedCV, top: list[str], dated, ai_answer: dict, report: 
     for section in sections:
         if "items" in section and not section["items"]:
             section["items"] = [empty_item(section["type"])]
-        report.sections[section["type"]] = 1 if section.get("text") else len(
-            [i for i in section.get("items", []) if any(v for k, v in i.items() if k != "id" and isinstance(v, str))])
+        report.sections[section["type"]] = (
+            1
+            if section.get("text")
+            else len(
+                [
+                    i
+                    for i in section.get("items", [])
+                    if any(v for k, v in i.items() if k != "id" and isinstance(v, str))
+                ]
+            )
+        )
 
     order = ["summary", "experience", "education", "skills", "languages", "certifications", "projects", "custom"]
     sections.sort(key=lambda section: order.index(section["type"]))
 
     if not parsed.blocks:
-        report.warnings.append("No se han reconocido secciones; se ha guardado el texto en «Otros» para que lo "
-                               "repartas.")
+        report.warnings.append(
+            "No se han reconocido secciones; se ha guardado el texto en «Otros» para que lo repartas."
+        )
         section = section_for("custom", "Otros")
         item = empty_item("custom")
-        item.update(title="Texto importado", bullets="\n".join(l.replace("\t", " ") for l in parsed.top)[:5000])
+        item.update(title="Texto importado", bullets="\n".join(ln.replace("\t", " ") for ln in parsed.top)[:5000])
         section["items"] = [item]
 
-    return {"personal": personal, "sections": sections, "target": {"offer": ""}, "dismissed": [],
-            "design": dict(DEFAULT_DESIGN)}
+    return {
+        "personal": personal,
+        "sections": sections,
+        "target": {"offer": ""},
+        "dismissed": [],
+        "design": dict(DEFAULT_DESIGN),
+    }
 
 
 def _technologies(entry: Entry) -> str:
@@ -835,12 +1096,14 @@ def clamp_to_schema(data: dict) -> dict:
     for key, value in list(personal.items()):
         if isinstance(value, str):
             personal[key] = value[:200]
-    personal["links"] = [{"label": link.get("label", "")[:200], "url": link.get("url", "")[:200]}
-                         for link in personal.get("links", [])[:8]]
+    personal["links"] = [
+        {"label": link.get("label", "")[:200], "url": link.get("url", "")[:200]}
+        for link in personal.get("links", [])[:8]
+    ]
     data["sections"] = data.get("sections", [])[:20]
     room = 200  # schema.MAX_ITEMS_TOTAL
     for section in data["sections"]:
-        section["items"] = section.get("items", [])[:min(50, max(room, 1))]
+        section["items"] = section.get("items", [])[: min(50, max(room, 1))]
         room -= len(section["items"])
         section["title"] = section.get("title", "")[:200]
         if "text" in section:
@@ -848,7 +1111,7 @@ def clamp_to_schema(data: dict) -> dict:
         for item in section["items"]:
             for key, value in item.items():
                 if isinstance(value, str) and key != "id":
-                    item[key] = value[:FIELD_LIMITS.get(key, 200)]
+                    item[key] = value[: FIELD_LIMITS.get(key, 200)]
     return data
 
 
@@ -895,8 +1158,15 @@ def _parse_languages(lines: list[str]) -> list[dict]:
 
 def _link_label(url: str) -> str:
     host = fold(re.sub(r"^https?://(www\.)?", "", url)).split("/")[0]
-    for known, label in (("linkedin", "LinkedIn"), ("github", "GitHub"), ("gitlab", "GitLab"),
-                         ("behance", "Behance"), ("dribbble", "Dribbble"), ("twitter", "Twitter"), ("x.com", "X")):
+    for known, label in (
+        ("linkedin", "LinkedIn"),
+        ("github", "GitHub"),
+        ("gitlab", "GitLab"),
+        ("behance", "Behance"),
+        ("dribbble", "Dribbble"),
+        ("twitter", "Twitter"),
+        ("x.com", "X"),
+    ):
         if known in host:
             return label
     return host
@@ -907,22 +1177,25 @@ async def import_pdf(data: bytes, lang: str = "es") -> tuple[dict, ImportReport]
         raise ImportError_(f"El PDF ocupa más de {settings.CV_MAX_PDF_BYTES // (1024 * 1024)} MB.")
     content = await aextract_pdf(data)
     if len(" ".join(content.lines).split()) < 30:
-        raise ImportError_("El PDF casi no tiene texto seleccionable. Si es un escaneo o una imagen, no se puede "
-                           "importar (y tampoco lo leería bien un ATS).")
+        raise ImportError_(
+            "El PDF casi no tiene texto seleccionable. Si es un escaneo o una imagen, no se puede "
+            "importar (y tampoco lo leería bien un ATS)."
+        )
     try:
         async with asyncio.timeout(20):
             parsed = await sync_to_async(parse_lines, thread_sensitive=False)(content)
     except TimeoutError:
         raise ImportError_("El PDF es demasiado complejo para importarlo.") from None
-    data, report = None, None
+    built: tuple[dict, ImportReport] | None = None
     if settings.AI_ENABLED:
         try:
             async with ai.ai_slot(wait=2.0):
-                data, report = await build_cv_data(parsed, lang, use_ai=True)
+                built = await build_cv_data(parsed, lang, use_ai=True)
         except ai.AIBusy:
             pass
-    if data is None:  # AI disabled or busy: rules only
-        data, report = await build_cv_data(parsed, lang, use_ai=False)
-    clamp_to_schema(data)
+    if built is None:  # AI disabled or busy: rules only
+        built = await build_cv_data(parsed, lang, use_ai=False)
+    cv_data, report = built
+    clamp_to_schema(cv_data)
     report.photo = content.photo
-    return data, report
+    return cv_data, report

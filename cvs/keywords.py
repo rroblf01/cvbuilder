@@ -11,7 +11,8 @@ import re
 
 from .textutils import fold, words
 
-STOPWORDS = set("""
+STOPWORDS = set(
+    """
 a al algo ante antes como con contra cual cuando de del desde donde durante e el ella ellas ellos en entre
 era es esta este esto estos esta están ha han hasta hay la las le les lo los mas más me mi mucho muy nos o
 os otra otro para pero por porque que quien se ser si sin sobre su sus tambien también te tiene tienen
@@ -22,7 +23,8 @@ conocimientos manejo nivel minimo mínimo alto alta buen buena capacidad zona ho
 salario somos nuestro nuestra nuestros nuestras te tu tus
 the and or of to in for with on at by an be is are as we you our your will from this that have has
 looking required requirements nice plus years experience team role job company work knowledge strong good
-""".split())
+""".split()
+)
 
 
 def _candidates_from_offer(offer: str) -> list[str]:

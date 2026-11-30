@@ -49,9 +49,9 @@ def image_size(data: bytes) -> tuple[int, int] | None:
                 if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:  # markers without length
                     pos += 2
                     continue
-                length = struct.unpack(">H", data[pos + 2:pos + 4])[0]
+                length = struct.unpack(">H", data[pos + 2 : pos + 4])[0]
                 if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
-                    height, width = struct.unpack(">HH", data[pos + 5:pos + 9])
+                    height, width = struct.unpack(">HH", data[pos + 5 : pos + 9])
                     return width, height
                 pos += 2 + length
             return None
@@ -65,7 +65,7 @@ def image_size(data: bytes) -> tuple[int, int] | None:
                 return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
             if chunk == b"VP8X":
                 return int.from_bytes(data[24:27], "little") + 1, int.from_bytes(data[27:30], "little") + 1
-    except (struct.error, IndexError):
+    except struct.error, IndexError:
         return None
     return None
 
@@ -91,11 +91,13 @@ def encode_png(width: int, height: int, channels: int, pixels: bytes) -> bytes:
     """8-bit grayscale (1 channel) or RGB (3 channels) pixels to PNG."""
     color_type = {1: 0, 3: 2}[channels]
     stride = width * channels
-    rows = b"".join(b"\x00" + pixels[y * stride:(y + 1) * stride] for y in range(height))
-    return (b"\x89PNG\r\n\x1a\n"
-            + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0))
-            + _png_chunk(b"IDAT", zlib.compress(rows, 9))
-            + _png_chunk(b"IEND", b""))
+    rows = b"".join(b"\x00" + pixels[y * stride : (y + 1) * stride] for y in range(height))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0))
+        + _png_chunk(b"IDAT", zlib.compress(rows, 9))
+        + _png_chunk(b"IEND", b"")
+    )
 
 
 def downscale(width: int, height: int, channels: int, pixels: bytes, max_side: int = MAX_SIDE):
@@ -107,10 +109,10 @@ def downscale(width: int, height: int, channels: int, pixels: bytes, max_side: i
     stride = width * channels
     out = bytearray(new_w * new_h * channels)
     for y_new, y in enumerate(range(0, height, step)):
-        row = pixels[y * stride:(y + 1) * stride]
+        row = pixels[y * stride : (y + 1) * stride]
         base = y_new * new_w * channels
         for c in range(channels):
-            out[base + c:base + new_w * channels:channels] = row[c::step * channels][:new_w]
+            out[base + c : base + new_w * channels : channels] = row[c :: step * channels][:new_w]
     return new_w, new_h, bytes(out)
 
 
@@ -137,7 +139,7 @@ def _image_from_xobject(obj) -> tuple[bytes, str] | None:
     pixels = obj.get_data()
     if len(pixels) < width * height * channels:
         return None
-    width, height, pixels = downscale(width, height, channels, pixels[:width * height * channels])
+    width, height, pixels = downscale(width, height, channels, pixels[: width * height * channels])
     return encode_png(width, height, channels, pixels), "image/png"
 
 

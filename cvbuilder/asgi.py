@@ -8,6 +8,7 @@ finders, so ``collectstatic`` is only needed for production.
 
 import os
 from pathlib import Path
+from typing import Any
 
 from django.core.asgi import get_asgi_application
 
@@ -20,11 +21,13 @@ from whitesnout.django import get_static_application  # noqa: E402
 
 from cvbuilder.limits import BodySizeLimit  # noqa: E402
 
+options: dict[str, Any] = {"directory": str(Path(settings.STATIC_ROOT).parent)}
+if settings.DEBUG:
+    options["cache_max_age"] = 0  # development: never cache, so CSS/JS edits show up on reload
+
 application = get_static_application(
     # Request bodies are size-checked before Django reads them.
     BodySizeLimit(django_application),
     use_finders=settings.DEBUG,
-    directory=str(Path(settings.STATIC_ROOT).parent),
-    # Development: never cache, so CSS/JS edits show up on reload.
-    **({"cache_max_age": 0} if settings.DEBUG else {}),
+    **options,
 )

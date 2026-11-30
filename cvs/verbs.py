@@ -15,34 +15,90 @@ from .textutils import fold
 
 # Spanish irregular preterites (first person) for imperfect forms.
 ES_IRREGULAR_IMPERFECT = {
-    "hacia": "hice", "tenia": "tuve", "mantenia": "mantuve", "obtenia": "obtuve", "ponia": "puse",
-    "decia": "dije", "traducia": "traduje", "producia": "produje", "conducia": "conduje", "reducia": "reduje",
-    "introducia": "introduje", "proponia": "propuse", "componia": "compuse", "disponia": "dispuse",
-    "iba": "fui", "era": "fui", "estaba": "estuve", "daba": "di", "veia": "vi", "sabia": "supe",
-    "podia": "pude", "queria": "quise", "venia": "vine", "traia": "traje", "andaba": "anduve",
-    "contribuia": "contribuí", "construia": "construí", "distribuia": "distribuí", "incluia": "incluí",
+    "hacia": "hice",
+    "tenia": "tuve",
+    "mantenia": "mantuve",
+    "obtenia": "obtuve",
+    "ponia": "puse",
+    "decia": "dije",
+    "traducia": "traduje",
+    "producia": "produje",
+    "conducia": "conduje",
+    "reducia": "reduje",
+    "introducia": "introduje",
+    "proponia": "propuse",
+    "componia": "compuse",
+    "disponia": "dispuse",
+    "iba": "fui",
+    "era": "fui",
+    "estaba": "estuve",
+    "daba": "di",
+    "veia": "vi",
+    "sabia": "supe",
+    "podia": "pude",
+    "queria": "quise",
+    "venia": "vine",
+    "traia": "traje",
+    "andaba": "anduve",
+    "contribuia": "contribuí",
+    "construia": "construí",
+    "distribuia": "distribuí",
+    "incluia": "incluí",
 }
 
 # Nouns that open many CV lines ("Gestión de...") and their action verb.
 ES_NOUN_OPENERS = {
-    "gestion": "Gestioné", "desarrollo": "Desarrollé", "diseno": "Diseñé", "implantacion": "Implanté",
-    "implementacion": "Implementé", "coordinacion": "Coordiné", "elaboracion": "Elaboré", "analisis": "Analicé",
-    "creacion": "Creé", "organizacion": "Organicé", "supervision": "Supervisé", "planificacion": "Planifiqué",
-    "control": "Controlé", "administracion": "Administré", "redaccion": "Redacté", "preparacion": "Preparé",
-    "instalacion": "Instalé", "mantenimiento": "Realicé el mantenimiento", "atencion": "Atendí",
-    "venta": "Vendí", "ventas": "Gestioné las ventas", "seguimiento": "Hice el seguimiento",
-    "formacion": "Formé", "direccion": "Dirigí", "optimizacion": "Optimicé", "automatizacion": "Automaticé",
-    "migracion": "Migré", "negociacion": "Negocié", "captacion": "Capté", "realizacion": "Realicé",
-    "soporte": "Di soporte", "programacion": "Programé", "configuracion": "Configuré", "revision": "Revisé",
-    "documentacion": "Documenté", "mejora": "Mejoré", "liderazgo": "Lideré", "evaluacion": "Evalué",
-    "investigacion": "Investigué", "traduccion": "Traduje", "facturacion": "Gestioné la facturación",
-    "contabilidad": "Llevé la contabilidad", "atencion al cliente": "Atendí a los clientes",
+    "gestion": "Gestioné",
+    "desarrollo": "Desarrollé",
+    "diseno": "Diseñé",
+    "implantacion": "Implanté",
+    "implementacion": "Implementé",
+    "coordinacion": "Coordiné",
+    "elaboracion": "Elaboré",
+    "analisis": "Analicé",
+    "creacion": "Creé",
+    "organizacion": "Organicé",
+    "supervision": "Supervisé",
+    "planificacion": "Planifiqué",
+    "control": "Controlé",
+    "administracion": "Administré",
+    "redaccion": "Redacté",
+    "preparacion": "Preparé",
+    "instalacion": "Instalé",
+    "mantenimiento": "Realicé el mantenimiento",
+    "atencion": "Atendí",
+    "venta": "Vendí",
+    "ventas": "Gestioné las ventas",
+    "seguimiento": "Hice el seguimiento",
+    "formacion": "Formé",
+    "direccion": "Dirigí",
+    "optimizacion": "Optimicé",
+    "automatizacion": "Automaticé",
+    "migracion": "Migré",
+    "negociacion": "Negocié",
+    "captacion": "Capté",
+    "realizacion": "Realicé",
+    "soporte": "Di soporte",
+    "programacion": "Programé",
+    "configuracion": "Configuré",
+    "revision": "Revisé",
+    "documentacion": "Documenté",
+    "mejora": "Mejoré",
+    "liderazgo": "Lideré",
+    "evaluacion": "Evalué",
+    "investigacion": "Investigué",
+    "traduccion": "Traduje",
+    "facturacion": "Gestioné la facturación",
+    "contabilidad": "Llevé la contabilidad",
+    "atencion al cliente": "Atendí a los clientes",
 }
 
 # Weak openers replaced as a whole (folded text -> replacement).
 ES_PHRASES = [
-    (r"^(?:yo )?(?:me encargaba|me encargue|estaba encargad[oa]|era encargad[oa]|encargad[oa]) de(l)? ",
-     "Gestioné {art}"),
+    (
+        r"^(?:yo )?(?:me encargaba|me encargue|estaba encargad[oa]|era encargad[oa]|encargad[oa]) de(l)? ",
+        "Gestioné {art}",
+    ),
     (r"^(?:yo )?(?:era |fui |como )?responsable de(l)? ", "Gestioné {art}"),
     (r"^(?:yo )?(?:estaba|estuve) a cargo de(l)? ", "Dirigí {art}"),
     (r"^(?:tareas|funciones) de ", "Realicé tareas de "),
@@ -86,9 +142,32 @@ def _es_preterite(word: str) -> str | None:
 
 
 # Common nouns/adjectives that look like infinitives.
-NOT_INFINITIVES = {"taller", "lugar", "hogar", "mujer", "poder", "alquiler", "militar", "escolar", "familiar",
-                   "particular", "popular", "auxiliar", "titular", "regular", "similar", "nivel", "placer",
-                   "deber", "bienestar", "solar", "celular", "molecular", "vehicular", "ser"}
+NOT_INFINITIVES = {
+    "taller",
+    "lugar",
+    "hogar",
+    "mujer",
+    "poder",
+    "alquiler",
+    "militar",
+    "escolar",
+    "familiar",
+    "particular",
+    "popular",
+    "auxiliar",
+    "titular",
+    "regular",
+    "similar",
+    "nivel",
+    "placer",
+    "deber",
+    "bienestar",
+    "solar",
+    "celular",
+    "molecular",
+    "vehicular",
+    "ser",
+}
 
 
 def _es_infinitive_preterite(word: str) -> str | None:
@@ -106,16 +185,27 @@ def _es_infinitive_preterite(word: str) -> str | None:
             return stem[:-1] + "cé"
         return stem + "é"
     if low.endswith(("er", "ir")):
-        irregular = {"hacer": "hice", "tener": "tuve", "mantener": "mantuve", "obtener": "obtuve",
-                     "poner": "puse", "reducir": "reduje", "producir": "produje", "conducir": "conduje",
-                     "traducir": "traduje", "introducir": "introduje", "proponer": "propuse", "dar": "di"}
+        irregular = {
+            "hacer": "hice",
+            "tener": "tuve",
+            "mantener": "mantuve",
+            "obtener": "obtuve",
+            "poner": "puse",
+            "reducir": "reduje",
+            "producir": "produje",
+            "conducir": "conduje",
+            "traducir": "traduje",
+            "introducir": "introduje",
+            "proponer": "propuse",
+            "dar": "di",
+        }
         return irregular.get(low, low[:-2] + "í")
     return None
 
 
 def _replace_prefix(line: str, match: re.Match, replacement: str) -> str:
     """Replace the matched (folded) prefix in the original line, preserving the rest."""
-    rest = line[match.end():]
+    rest = line[match.end() :]
     article = ""
     if "{art}" in replacement:
         article = "el " if match.groups() and match.group(1) else ""
@@ -138,7 +228,7 @@ def to_action_line(line: str, lang: str = "es") -> str:
     for pattern, replacement in ES_PHRASES:
         match = re.match(pattern, folded)
         if match:
-            following, _, tail = line[match.end():].partition(" ")
+            following, _, tail = line[match.end() :].partition(" ")
             infinitive = _es_infinitive_preterite(following)
             if infinitive and not (match.groups() and match.group(1)):
                 return _capitalize(f"{infinitive} {tail}".strip())
@@ -149,13 +239,14 @@ def to_action_line(line: str, lang: str = "es") -> str:
     # Multi-word openers first ("Atención al cliente...").
     for key, verb in ES_NOUN_OPENERS.items():
         if " " in key:
-            prefix = " ".join(line.split()[:len(key.split())])
+            prefix = " ".join(line.split()[: len(key.split())])
             if fold(prefix) == key:
-                return verb + line[len(prefix):]
+                return verb + line[len(prefix) :]
     if first_folded in ES_NOUN_OPENERS:
         verb = ES_NOUN_OPENERS[first_folded]
-        rest = re.sub(r"^(?:de|del|a|al)\s+", lambda m: "el " if m.group(0).startswith("del") else "",
-                      rest, flags=re.IGNORECASE)
+        rest = re.sub(
+            r"^(?:de|del|a|al)\s+", lambda m: "el " if m.group(0).startswith("del") else "", rest, flags=re.IGNORECASE
+        )
         return f"{verb} {rest}".strip()
     preterite = _es_preterite(first)
     if preterite:

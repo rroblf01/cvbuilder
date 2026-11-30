@@ -14,8 +14,9 @@ from django.http import HttpResponse
 from django.template.loader import render_to_string
 
 
-async def arender(request, template_name: str, context: dict | None = None, status: int = 200,
-                  content_type: str | None = None) -> HttpResponse:
+async def arender(
+    request, template_name: str, context: dict | None = None, status: int = 200, content_type: str | None = None
+) -> HttpResponse:
     """Async counterpart of ``django.shortcuts.render``.
 
     The user is resolved asynchronously beforehand so that the ``auth``

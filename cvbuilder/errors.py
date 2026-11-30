@@ -19,6 +19,7 @@ friendly page that does not touch the database. Django runs these sync
 handlers through ``sync_to_async`` under ASGI, so they never block the loop.
 """
 
+import contextlib
 import re
 
 from asgiref.sync import markcoroutinefunction, sync_to_async
@@ -40,27 +41,34 @@ def wants_json(request) -> bool:
 def _page(request, status: int, title: str, message: str, actions: list[tuple[str, str]] | None = None):
     if wants_json(request):
         return JsonResponse({"error": title, "detail": message}, status=status)
-    content = render_to_string("errors/error.html", {
-        "status": status, "title": title, "message": message,
-        "actions": actions if actions is not None else [("Ir al inicio", "/")],
-    })
+    content = render_to_string(
+        "errors/error.html",
+        {
+            "status": status,
+            "title": title,
+            "message": message,
+            "actions": actions if actions is not None else [("Ir al inicio", "/")],
+        },
+    )
     response = HttpResponse(content, status=status)
     response["X-Robots-Tag"] = "noindex"
     return response
 
 
 def _redirect_home(request, text: str, to: str = "/") -> HttpResponse:
-    try:
+    with contextlib.suppress(messages.MessageFailure):  # messages middleware not available for this request
         messages.warning(request, text)
-    except messages.MessageFailure:  # messages middleware not available for this request
-        pass
     return HttpResponseRedirect(to)
 
 
 def public_not_found_response(request) -> HttpResponse:
-    return _page(request, 404, "Este CV no está disponible",
-                 "El enlace no existe o su dueño lo ha despublicado. Pide a quien te lo envió el enlace "
-                 "actualizado.", actions=[])
+    return _page(
+        request,
+        404,
+        "Este CV no está disponible",
+        "El enlace no existe o su dueño lo ha despublicado. Pide a quien te lo envió el enlace actualizado.",
+        actions=[],
+    )
 
 
 def not_found_response(request) -> HttpResponse:
@@ -70,12 +78,14 @@ def not_found_response(request) -> HttpResponse:
         return public_not_found_response(request)
     if wants_json(request):
         return JsonResponse({"error": "not_found", "detail": "No existe o no tienes acceso."}, status=404)
-    if path.startswith(settings.STATIC_URL if settings.STATIC_URL.startswith("/") else f"/{settings.STATIC_URL}") \
-            or path.rstrip("/").endswith("/foto"):
+    if path.startswith(
+        settings.STATIC_URL if settings.STATIC_URL.startswith("/") else f"/{settings.STATIC_URL}"
+    ) or path.rstrip("/").endswith("/foto"):
         return HttpResponse("Not found", status=404, content_type="text/plain; charset=utf-8")
     if path.startswith(reverse("accounts:signup")):
-        return _redirect_home(request, "El registro de cuentas está desactivado en este servidor.",
-                              to=reverse("accounts:login"))
+        return _redirect_home(
+            request, "El registro de cuentas está desactivado en este servidor.", to=reverse("accounts:login")
+        )
     if CV_PATH_RE.match(path):
         return _redirect_home(request, "No encontramos ese CV: puede que se haya eliminado o que no tengas acceso.")
     return _redirect_home(request, "La página que buscabas no existe. Te hemos traído al inicio.")
@@ -112,7 +122,8 @@ class NotFoundMiddleware:
 
     def __init__(self, get_response):
         self.get_response = get_response
-        markcoroutinefunction(self)  # tells Django this middleware instance is async
+        # ty cannot match ``Self`` against asgiref's callable TypeVar; the call is correct at runtime.
+        markcoroutinefunction(self)  # ty: ignore[invalid-argument-type]  # tells Django this middleware instance is async
 
     async def __call__(self, request):
         return await self.get_response(request)
@@ -131,8 +142,12 @@ def page_not_found(request, exception=None):
 
 
 def bad_request(request, exception=None):
-    return _page(request, 400, "Petición no válida",
-                 "No hemos podido procesar la petición. Vuelve a intentarlo desde la página anterior.")
+    return _page(
+        request,
+        400,
+        "Petición no válida",
+        "No hemos podido procesar la petición. Vuelve a intentarlo desde la página anterior.",
+    )
 
 
 def permission_denied(request, exception=None):
@@ -140,21 +155,30 @@ def permission_denied(request, exception=None):
 
 
 def server_error(request):
-    return _page(request, 500, "Algo ha fallado",
-                 "Ha ocurrido un error inesperado. Ya está registrado; inténtalo de nuevo en unos minutos.")
+    return _page(
+        request,
+        500,
+        "Algo ha fallado",
+        "Ha ocurrido un error inesperado. Ya está registrado; inténtalo de nuevo en unos minutos.",
+    )
 
 
 def _back_url(request) -> str:
     """The page the user came from (same site only), to reload it."""
     referer = request.headers.get("Referer", "")
-    if referer and url_has_allowed_host_and_scheme(referer, allowed_hosts={request.get_host()},
-                                                   require_https=request.is_secure()):
+    if referer and url_has_allowed_host_and_scheme(
+        referer, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
         return referer
     return "/"
 
 
 def csrf_failure(request, reason=""):
-    return _page(request, 403, "La sesión ha caducado",
-                 "La página llevaba mucho tiempo abierta o las cookies han cambiado. Recarga la página y "
-                 "vuelve a intentarlo (los cambios ya guardados no se pierden).",
-                 actions=[("Volver a la página", _back_url(request))])
+    return _page(
+        request,
+        403,
+        "La sesión ha caducado",
+        "La página llevaba mucho tiempo abierta o las cookies han cambiado. Recarga la página y "
+        "vuelve a intentarlo (los cambios ya guardados no se pierden).",
+        actions=[("Volver a la página", _back_url(request))],
+    )

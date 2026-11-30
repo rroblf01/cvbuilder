@@ -2,21 +2,21 @@
 {% block title %}Crear cuenta{% endblock %}
 {% block body_class %}auth-page{% endblock %}
 {% block content %}
-<section class="auth-card">
-  <h1>Crea tu cuenta</h1>
-  <p class="muted">Solo necesitas un usuario y una contraseña.</p>
-  {% for err in form.non_field_errors %}<p class="form-error" role="alert">{{ err }}</p>{% endfor %}
-  <form method="post" class="stack" novalidate>
-    {% csrf_token %}
-    {% for field in form %}
-      <label class="field">
-        <span>{{ field.label }}</span>
-        {{ field }}
-        {% for err in field.errors %}<small class="field-error">{{ err }}</small>{% endfor %}
-      </label>
-    {% endfor %}
-    <button class="btn btn-primary btn-block" type="submit">Crear cuenta</button>
-  </form>
-  <p class="auth-switch">¿Ya tienes cuenta? <a href="{% url 'accounts:login' %}">Entra</a></p>
-</section>
+  <section class="auth-card">
+    <h1>Crea tu cuenta</h1>
+    <p class="muted">Solo necesitas un usuario y una contraseña.</p>
+    {% for err in form.non_field_errors %}<p class="form-error" role="alert">{{ err }}</p>{% endfor %}
+    <form method="post" class="stack" novalidate>
+      {% csrf_token %}
+      {% for field in form %}
+        <label class="field">
+          <span>{{ field.label }}</span>
+          {{ field }}
+          {% for err in field.errors %}<small class="field-error">{{ err }}</small>{% endfor %}
+        </label>
+      {% endfor %}
+      <button class="btn btn-primary btn-block" type="submit">Crear cuenta</button>
+    </form>
+    <p class="auth-switch">¿Ya tienes cuenta? <a href="{% url 'accounts:login' %}">Entra</a></p>
+  </section>
 {% endblock %}

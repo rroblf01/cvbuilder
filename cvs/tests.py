@@ -22,8 +22,10 @@ class SchemaTests(TestCase):
 
     def test_unsafe_urls_are_removed(self):
         data = initial_data("chronological")
-        data["personal"]["links"] = [{"label": "x", "url": "javascript:alert(1)"},
-                                     {"label": "li", "url": "linkedin.com/in/ana"}]
+        data["personal"]["links"] = [
+            {"label": "x", "url": "javascript:alert(1)"},
+            {"label": "li", "url": "linkedin.com/in/ana"},
+        ]
         clean = normalize(data)
         self.assertEqual(clean["personal"]["links"][0]["url"], "")
         self.assertEqual(clean["personal"]["links"][1]["url"], "https://linkedin.com/in/ana")
@@ -52,8 +54,12 @@ class ChecksTests(TestCase):
     def test_weak_openers_and_metrics(self):
         data = initial_data("chronological")
         exp = data["sections"][1]["items"][0]
-        exp.update(role="Dependienta", organization="Tienda", start="2020-01",
-                   bullets="Me encargaba de las ventas\nAtendía clientes")
+        exp.update(
+            role="Dependienta",
+            organization="Tienda",
+            start="2020-01",
+            bullets="Me encargaba de las ventas\nAtendía clientes",
+        )
         ids = {f.id for f in checks.run_checks(data)}
         self.assertIn(f"exp:weak:{exp['id']}", ids)
         self.assertIn("exp:metrics", ids)
@@ -73,27 +79,43 @@ class KeywordTests(TestCase):
 
 class RewriteValidatorTests(TestCase):
     def test_accepts_result_clause(self):
-        self.assertTrue(ai.validate_rewrite("Coordiné un equipo de 5 personas",
-                                            "Coordiné un equipo de 5 personas, reduciendo errores un [X]%.", "es"))
+        self.assertTrue(
+            ai.validate_rewrite(
+                "Coordiné un equipo de 5 personas",
+                "Coordiné un equipo de 5 personas, reduciendo errores un [X]%.",
+                "es",
+            )
+        )
 
     def test_rejects_lost_numbers_and_invented_facts(self):
-        self.assertFalse(ai.validate_rewrite("Coordiné un equipo de 5 personas",
-                                             "Coordiné un equipo de [X] personas.", "es"))
-        self.assertFalse(ai.validate_rewrite("Programé en Python cosas del backend",
-                                             "Programé APIs en Python con Kubernetes y AWS.", "es"))
+        self.assertFalse(
+            ai.validate_rewrite("Coordiné un equipo de 5 personas", "Coordiné un equipo de [X] personas.", "es")
+        )
+        self.assertFalse(
+            ai.validate_rewrite(
+                "Programé en Python cosas del backend", "Programé APIs en Python con Kubernetes y AWS.", "es"
+            )
+        )
         self.assertFalse(ai.validate_rewrite("Hice informes", "Hací informes mensuales para la dirección.", "es"))
 
     def test_rejects_dropped_content(self):
         base = "Los microservicios están desplegados con Kubernetes y usamos Celery junto a RabbitMQ"
-        self.assertFalse(ai.validate_rewrite(
-            base, "Los microservicios están desplegados con Kubernetes, reduciendo el tiempo un [X]%.", "es"))
+        self.assertFalse(
+            ai.validate_rewrite(
+                base, "Los microservicios están desplegados con Kubernetes, reduciendo el tiempo un [X]%.", "es"
+            )
+        )
         self.assertTrue(ai.validate_rewrite(base, base + ", reduciendo el tiempo de despliegue un [X]%.", "es"))
 
     def test_rejects_nonsense_direction(self):
-        self.assertFalse(ai.validate_rewrite("Gestioné las redes sociales",
-                                             "Gestioné las redes sociales, reduciendo los seguidores un [X]%.", "es"))
-        self.assertFalse(ai.validate_rewrite("Gestioné los pedidos",
-                                             "Gestioné los pedidos, aumentando los errores un [X]%.", "es"))
+        self.assertFalse(
+            ai.validate_rewrite(
+                "Gestioné las redes sociales", "Gestioné las redes sociales, reduciendo los seguidores un [X]%.", "es"
+            )
+        )
+        self.assertFalse(
+            ai.validate_rewrite("Gestioné los pedidos", "Gestioné los pedidos, aumentando los errores un [X]%.", "es")
+        )
 
     def test_grounding(self):
         self.assertEqual(ai.grounded_spans("Python, Kubernetes", "Programé en Python"), ["Python"])
@@ -134,25 +156,28 @@ class ViewTests(TestCase):
         self.assertIn(reverse("accounts:login"), response["Location"])
 
     async def test_login_and_list(self):
-        response = await self.async_client.post(reverse("accounts:login"),
-                                                {"username": "ana", "password": "clave-segura-123"})
+        response = await self.async_client.post(
+            reverse("accounts:login"), {"username": "ana", "password": "clave-segura-123"}
+        )
         self.assertEqual(response.status_code, 302)
         response = await self.async_client.get(reverse("cvs:list"))
         self.assertContains(response, "Mi CV")
 
     async def test_wrong_password(self):
-        response = await self.async_client.post(reverse("accounts:login"),
-                                                {"username": "ana", "password": "nope"})
+        response = await self.async_client.post(reverse("accounts:login"), {"username": "ana", "password": "nope"})
         self.assertEqual(response.status_code, 400)
 
     async def test_signup(self):
-        response = await self.async_client.post(reverse("accounts:signup"), {
-            "username": "nueva", "email": "", "password1": "otra-clave-larga-9", "password2": "otra-clave-larga-9"})
+        response = await self.async_client.post(
+            reverse("accounts:signup"),
+            {"username": "nueva", "email": "", "password1": "otra-clave-larga-9", "password2": "otra-clave-larga-9"},
+        )
         self.assertEqual(response.status_code, 302)
         self.assertTrue(await User.objects.filter(username="nueva").aexists())
         await self.async_client.alogout()
-        response = await self.async_client.post(reverse("accounts:signup"), {
-            "username": "nueva2", "password1": "123", "password2": "123"})
+        response = await self.async_client.post(
+            reverse("accounts:signup"), {"username": "nueva2", "password1": "123", "password2": "123"}
+        )
         self.assertEqual(response.status_code, 200)
         self.assertFalse(await User.objects.filter(username="nueva2").aexists())
 
@@ -236,14 +261,20 @@ class ViewTests(TestCase):
 
 def gradient_pixels(width: int, height: int) -> bytes:
     """RGB pixels with many intermediate tones (looks like a photo to the extractor)."""
-    return bytes((x * 2 + y) % 256 if c == 0 else (y * 2) % 200 + 30 if c == 1 else 120
-                 for y in range(height) for x in range(width) for c in range(3))
+    return bytes(
+        (x * 2 + y) % 256 if c == 0 else (y * 2) % 200 + 30 if c == 1 else 120
+        for y in range(height)
+        for x in range(width)
+        for c in range(3)
+    )
 
 
 def make_pdf(lines: list[str], image: tuple[int, int, bytes] | None = None) -> bytes:
     """Minimal one-page PDF with the given lines (Helvetica, WinAnsi) and optional RGB image, for import tests."""
+
     def esc(text: str) -> str:
         return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
     ops = ["BT", "/F1 10 Tf", "12 TL", "50 800 Td"]
     for line in lines:
         ops.append(f"({esc(line)}) Tj T*")
@@ -253,7 +284,8 @@ def make_pdf(lines: list[str], image: tuple[int, int, bytes] | None = None) -> b
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >>" + xobject
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >>"
+        + xobject
         + b" >> /Contents 4 0 R >>",
         b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
@@ -263,9 +295,12 @@ def make_pdf(lines: list[str], image: tuple[int, int, bytes] | None = None) -> b
 
         width, height, pixels = image
         data = zlib.compress(pixels)
-        objects.append(f"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB "
-                       f"/BitsPerComponent 8 /Filter /FlateDecode /Length {len(data)} >>\nstream\n".encode()
-                       + data + b"\nendstream")
+        objects.append(
+            f"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB "
+            f"/BitsPerComponent 8 /Filter /FlateDecode /Length {len(data)} >>\nstream\n".encode()
+            + data
+            + b"\nendstream"
+        )
     out = bytearray(b"%PDF-1.4\n")
     offsets = []
     for number, body in enumerate(objects, start=1):
@@ -322,13 +357,19 @@ class ImporterUnitTests(TestCase):
         self.assertIsNone(importer.heading_kind("Experiencia en Python durante 5 años"))
 
     def test_two_columns_are_linearised(self):
-        rows = [f"{left:<40}{right}" for left, right in [
-            ("Ana Pérez", "Perfil"), ("CONTACTO", "Ingeniera con 5 años de experiencia en datos."),
-            ("ana@mail.com", "Especializada en SQL y Python para retail."), ("600 000 000", "Logros"),
-            ("Idiomas", "Reduje costes un 10%."), ("Inglés C1", "Automaticé informes semanales."),
-        ]] + [" " * 40 + "Más texto del perfil en la columna derecha."] * 3
+        rows = [
+            f"{left:<40}{right}"
+            for left, right in [
+                ("Ana Pérez", "Perfil"),
+                ("CONTACTO", "Ingeniera con 5 años de experiencia en datos."),
+                ("ana@mail.com", "Especializada en SQL y Python para retail."),
+                ("600 000 000", "Logros"),
+                ("Idiomas", "Reduje costes un 10%."),
+                ("Inglés C1", "Automaticé informes semanales."),
+            ]
+        ] + [" " * 40 + "Más texto del perfil en la columna derecha."] * 3
         lines = importer.linearize_page("\n".join(rows))
-        cleaned = [l.strip() for l in lines if l.strip()]
+        cleaned = [ln.strip() for ln in lines if ln.strip()]
         self.assertEqual(cleaned[:6], ["Ana Pérez", "CONTACTO", "ana@mail.com", "600 000 000", "Idiomas", "Inglés C1"])
         self.assertEqual(cleaned[6], "Perfil")
 
@@ -354,17 +395,23 @@ class ImportTests(TestCase):
         sections = {s["type"]: s for s in clean["sections"]}
         self.assertIn("fintech", sections["summary"]["text"])
         jobs = sections["experience"]["items"]
-        self.assertEqual([(j["role"], j["organization"]) for j in jobs],
-                         [("Senior Backend Developer", "Acme Fintech"), ("Programadora junior", "Startup SL")])
+        self.assertEqual(
+            [(j["role"], j["organization"]) for j in jobs],
+            [("Senior Backend Developer", "Acme Fintech"), ("Programadora junior", "Startup SL")],
+        )
         self.assertTrue(jobs[0]["current"])
         self.assertEqual((jobs[1]["start"], jobs[1]["end"]), ("2018-01", "2021-02"))
         self.assertEqual(jobs[0]["bullets"].splitlines()[0], "Reduje la latencia de la API un 40% migrando a Redis.")
         education = sections["education"]["items"][0]
-        self.assertEqual((education["degree"], education["institution"]),
-                         ("Grado en Ingeniería Informática", "Universidad de Valencia"))
+        self.assertEqual(
+            (education["degree"], education["institution"]),
+            ("Grado en Ingeniería Informática", "Universidad de Valencia"),
+        )
         self.assertEqual(sections["skills"]["items"][0]["keywords"], "Python, Django, PostgreSQL, Docker")
-        self.assertEqual([(l["language"], l["level"]) for l in sections["languages"]["items"]],
-                         [("Inglés", "C1"), ("Español", "Nativo")])
+        self.assertEqual(
+            [(ln["language"], ln["level"]) for ln in sections["languages"]["items"]],
+            [("Inglés", "C1"), ("Español", "Nativo")],
+        )
         self.assertFalse(report.ai_used)
 
     async def test_rejects_non_pdf_and_empty_pdf(self):
@@ -417,8 +464,9 @@ class DesignTests(TestCase):
         await self.async_client.aforce_login(self.user)
         data = dict(self.cv.data, design={"theme": "neon", "accent": "blue"})
         payload = {"version": self.cv.version, "title": "x", "language": "es", "data": data}
-        response = await self.async_client.post(reverse("cvs:save", args=[self.cv.pk]), json.dumps(payload),
-                                                content_type="application/json")
+        response = await self.async_client.post(
+            reverse("cvs:save", args=[self.cv.pk]), json.dumps(payload), content_type="application/json"
+        )
         self.assertEqual(response.status_code, 400)
 
 
@@ -444,6 +492,7 @@ class PhotoTests(TestCase):
     async def test_import_extracts_photo(self):
         pdf = make_pdf(SAMPLE_CV_LINES, image=(120, 120, gradient_pixels(120, 120)))
         _, report = await importer.import_pdf(pdf)
+        assert report.photo is not None
         self.assertEqual(report.photo[1], "image/png")
         self.assertEqual(photos.sniff(report.photo[0]), "image/png")
 
@@ -507,8 +556,9 @@ class ShareTests(TestCase):
 
     async def share(self, user, cv, **payload):
         await self.async_client.aforce_login(user)
-        return await self.async_client.post(reverse("cvs:share", args=[cv.pk]), json.dumps(payload),
-                                            content_type="application/json")
+        return await self.async_client.post(
+            reverse("cvs:share", args=[cv.pk]), json.dumps(payload), content_type="application/json"
+        )
 
     async def test_publish_view_and_unpublish(self):
         response = await self.share(self.user, self.cv, public=True, slug="ana-perez")
@@ -623,8 +673,9 @@ class ErrorPageTests(TestCase):
         await self.async_client.aforce_login(self.user)
         url = reverse("cvs:save", args=[self.cv.pk])
         await self.cv.adelete()
-        response = await self.async_client.post(url, json.dumps({"version": 1, "data": {}}),
-                                                content_type="application/json")
+        response = await self.async_client.post(
+            url, json.dumps({"version": 1, "data": {}}), content_type="application/json"
+        )
         self.assertEqual(response.status_code, 404)
         self.assertIn("eliminado", response.json()["detail"])
 
@@ -649,11 +700,18 @@ class FixTests(TestCase):
         self.other = User.objects.create_user("luis", password="clave-segura-123")
         self.data = initial_data("chronological")
         sections = {s["type"]: s for s in self.data["sections"]}
-        sections["summary"]["text"] = ("Yo soy una persona trabajadora, responsable y proactiva. "
-                                       "Me llamo Ana y soy desarrolladora backend con Python.")
+        sections["summary"]["text"] = (
+            "Yo soy una persona trabajadora, responsable y proactiva. "
+            "Me llamo Ana y soy desarrolladora backend con Python."
+        )
         self.exp = sections["experience"]["items"][0]
-        self.exp.update(role="Desarrolladora backend", organization="Acme", start="2019-01", current=True,
-                        bullets="Me encargaba de las APIs con Django\nReduje costes un 20% con caché")
+        self.exp.update(
+            role="Desarrolladora backend",
+            organization="Acme",
+            start="2019-01",
+            current=True,
+            bullets="Me encargaba de las APIs con Django\nReduje costes un 20% con caché",
+        )
         sections["skills"]["items"][0]["keywords"] = "Python, Django, python"
         self.cv = CV.objects.create(owner=self.user, title="CV", data=self.data)
 
@@ -669,16 +727,19 @@ class FixTests(TestCase):
 
     async def test_cliche_only_sentence_is_removed(self):
         proposal = await self.propose("summary:cliches")
-        self.assertEqual([(c.op, c.before) for c in proposal.changes],
-                         [("remove", "Yo soy una persona trabajadora, responsable y proactiva.")])
+        self.assertEqual(
+            [(c.op, c.before) for c in proposal.changes],
+            [("remove", "Yo soy una persona trabajadora, responsable y proactiva.")],
+        )
 
     async def test_weak_opener_rewritten_with_rules(self):
         proposal = await self.propose(f"exp:weak:{self.exp['id']}")
         change = proposal.changes[0]
         self.assertEqual((change.op, change.before), ("modify", "Me encargaba de las APIs con Django"))
         self.assertTrue(change.after.startswith("Gestioné las APIs con Django"))
-        self.assertEqual(change.target, {"kind": "bullet", "section": self.data["sections"][1]["id"],
-                                         "item": self.exp["id"]})
+        self.assertEqual(
+            change.target, {"kind": "bullet", "section": self.data["sections"][1]["id"], "item": self.exp["id"]}
+        )
 
     async def test_duplicate_skills_and_languages(self):
         proposal = await self.propose("skills:dupes")
@@ -700,17 +761,20 @@ class FixTests(TestCase):
     async def test_endpoint(self):
         url = reverse("cvs:ai_fix", args=[self.cv.pk])
         await self.async_client.aforce_login(self.user)
-        response = await self.async_client.post(url, json.dumps({"finding": "summary:first-person"}),
-                                                content_type="application/json")
+        response = await self.async_client.post(
+            url, json.dumps({"finding": "summary:first-person"}), content_type="application/json"
+        )
         body = response.json()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(body["changes"][0]["op"], "modify")
-        response = await self.async_client.post(url, json.dumps({"finding": "summary:missing"}),
-                                                content_type="application/json")
+        response = await self.async_client.post(
+            url, json.dumps({"finding": "summary:missing"}), content_type="application/json"
+        )
         self.assertEqual(response.json()["note"], "Este punto ya está resuelto.")
         await self.async_client.aforce_login(self.other)
-        response = await self.async_client.post(url, json.dumps({"finding": "summary:first-person"}),
-                                                content_type="application/json")
+        response = await self.async_client.post(
+            url, json.dumps({"finding": "summary:first-person"}), content_type="application/json"
+        )
         self.assertEqual(response.status_code, 404)
 
 
@@ -752,18 +816,24 @@ class LimitTests(TestCase):
         await self.async_client.aforce_login(self.user)
         data = initial_data("chronological")
         # 20 sections x 2 items x 5000 characters: every field is valid, the whole CV is too big.
-        data["sections"] = [{"type": "experience", "title": "Experiencia",
-                             "items": [{"bullets": "x" * 5000}, {"bullets": "y" * 5000}]} for _ in range(20)]
+        data["sections"] = [
+            {"type": "experience", "title": "Experiencia", "items": [{"bullets": "x" * 5000}, {"bullets": "y" * 5000}]}
+            for _ in range(20)
+        ]
         response = await self.async_client.post(
-            reverse("cvs:save", args=[cv.pk]), json.dumps({"version": cv.version, "data": data}),
-            content_type="application/json")
+            reverse("cvs:save", args=[cv.pk]),
+            json.dumps({"version": cv.version, "data": data}),
+            content_type="application/json",
+        )
         self.assertEqual(response.status_code, 413)
 
     def test_image_size_and_photo_validation(self):
         png = photos.encode_png(30, 20, 3, bytes(30 * 20 * 3))
         self.assertEqual(photos.image_size(png), (30, 20))
-        jpeg = (b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
-                b"\xff\xc0\x00\x11\x08\x01\x2c\x00\xc8\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01")
+        jpeg = (
+            b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+            b"\xff\xc0\x00\x11\x08\x01\x2c\x00\xc8\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01"
+        )
         self.assertEqual(photos.image_size(jpeg), (200, 300))
         webp = b"RIFF\x00\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00\x8f\x01\x00\x2b\x01\x00"
         self.assertEqual(photos.image_size(webp), (400, 300))
@@ -795,8 +865,12 @@ class LimitTests(TestCase):
         self.assertEqual((called, sent[0]["status"]), ([], 413))
 
         # Without Content-Length (chunked): counted while streaming.
-        chunks = iter([{"type": "http.request", "body": b"x" * 200_000, "more_body": True},
-                       {"type": "http.request", "body": b"x" * 200_000, "more_body": False}])
+        chunks = iter(
+            [
+                {"type": "http.request", "body": b"x" * 200_000, "more_body": True},
+                {"type": "http.request", "body": b"x" * 200_000, "more_body": False},
+            ]
+        )
 
         async def receive():
             return next(chunks)
@@ -808,12 +882,14 @@ class LimitTests(TestCase):
     @override_settings(CV_RATE_LIMITS=True)
     async def test_login_rate_limits(self):
         url = reverse("accounts:login")
-        statuses = [(await self.async_client.post(url, {"username": "ana", "password": "mal"})).status_code
-                    for _ in range(11)]
+        statuses = [
+            (await self.async_client.post(url, {"username": "ana", "password": "mal"})).status_code for _ in range(11)
+        ]
         self.assertEqual(statuses[:10], [400] * 10)
         self.assertEqual(statuses[10], 429)  # 10 attempts per username
-        statuses = [(await self.async_client.post(url, {"username": f"u{n}", "password": "x"})).status_code
-                    for n in range(10)]
+        statuses = [
+            (await self.async_client.post(url, {"username": f"u{n}", "password": "x"})).status_code for n in range(10)
+        ]
         self.assertEqual(statuses[-1], 429)  # 20 attempts per IP
 
     async def test_ai_busy(self):
@@ -835,8 +911,10 @@ class MaliciousPdfTests(TestCase):
         base = make_pdf(SAMPLE_CV_LINES)
         start = base.index(b"4 0 obj")
         end = base.index(b"endobj", start) + 6
-        pdf = (base[:start] + b"4 0 obj\n<< /Length " + str(len(bomb)).encode() + b" /Filter /FlateDecode >>\n"
-               b"stream\n" + bomb + b"\nendstream\nendobj" + base[end:])
+        pdf = (
+            base[:start] + b"4 0 obj\n<< /Length " + str(len(bomb)).encode() + b" /Filter /FlateDecode >>\n"
+            b"stream\n" + bomb + b"\nendstream\nendobj" + base[end:]
+        )
         with self.assertRaisesMessage(importer.ImportError_, "demasiado complejo"):
             await importer.import_pdf(pdf)
 
@@ -884,8 +962,14 @@ class TechnologiesTests(TestCase):
         self.user = User.objects.create_user("ana", password="clave-segura-123")
         self.data = initial_data("chronological")
         self.job = self.data["sections"][1]["items"][0]
-        self.job.update(role="Dev", organization="Acme", start="2020-01", end="2021-01",
-                        bullets="Desarrollé la API de pagos", technologies="Python, Django, Redis")
+        self.job.update(
+            role="Dev",
+            organization="Acme",
+            start="2020-01",
+            end="2021-01",
+            bullets="Desarrollé la API de pagos",
+            technologies="Python, Django, Redis",
+        )
         self.data["sections"][3]["items"][0]["keywords"] = "Python"
 
     def test_field_is_kept_and_limited(self):
@@ -911,7 +995,7 @@ class TechnologiesTests(TestCase):
 
     @override_settings(AI_ENABLED=False)
     async def test_import_fills_technologies_per_job(self):
-        lines = SAMPLE_CV_LINES[:12] + ["TECNOLOGÍAS Y HERRAMIENTAS", "Python / Redis / Docker"] + SAMPLE_CV_LINES[12:]
+        lines = [*SAMPLE_CV_LINES[:12], "TECNOLOGÍAS Y HERRAMIENTAS", "Python / Redis / Docker", *SAMPLE_CV_LINES[12:]]
         data, _ = await importer.import_pdf(make_pdf(lines))
         job = next(s for s in data["sections"] if s["type"] == "experience")["items"][0]
         self.assertEqual(job["technologies"], "Python, Redis, Docker")
@@ -964,9 +1048,11 @@ class VersionTests(TestCase):
         cv = await CV.objects.aget(pk=self.cv.pk)
         data = cv.data
         data["personal"]["full_name"] = name
-        return await self.async_client.post(reverse("cvs:save", args=[cv.pk]),
-                                            json.dumps({"version": cv.version, "data": data}),
-                                            content_type="application/json")
+        return await self.async_client.post(
+            reverse("cvs:save", args=[cv.pk]),
+            json.dumps({"version": cv.version, "data": data}),
+            content_type="application/json",
+        )
 
     async def test_first_save_of_a_session_keeps_previous_version(self):
         await self.async_client.aforce_login(self.user)
@@ -981,6 +1067,7 @@ class VersionTests(TestCase):
         from datetime import timedelta
 
         from django.utils import timezone
+
         await CV.objects.filter(pk=cv.pk).aupdate(previous_saved_at=timezone.now() - timedelta(hours=1))
         await self.save_name("Tercera")
         cv = await CV.objects.aget(pk=self.cv.pk)
@@ -994,8 +1081,9 @@ class VersionTests(TestCase):
         restore = reverse("cvs:version_restore", args=[self.cv.pk])
         await self.async_client.post(restore)
         cv = await CV.objects.aget(pk=self.cv.pk)
-        self.assertEqual((cv.data["personal"]["full_name"], cv.previous_data["personal"]["full_name"]),
-                         ("Original", "Cambiado"))
+        self.assertEqual(
+            (cv.data["personal"]["full_name"], cv.previous_data["personal"]["full_name"]), ("Original", "Cambiado")
+        )
         await self.async_client.post(restore)  # undo the restore
         cv = await CV.objects.aget(pk=self.cv.pk)
         self.assertEqual(cv.data["personal"]["full_name"], "Cambiado")
@@ -1019,8 +1107,9 @@ class DatedSectionsTests(TestCase):
     async def test_duration_and_technologies_in_education_preview(self):
         user = await User.objects.acreate_user("ana", password="clave-segura-123")
         data = initial_data("chronological")
-        data["sections"][2]["items"][0].update(degree="Grado", institution="Uni", start="2016-09", end="2021-06",
-                                               technologies="Java, C++")
+        data["sections"][2]["items"][0].update(
+            degree="Grado", institution="Uni", start="2016-09", end="2021-06", technologies="Java, C++"
+        )
         cv = await CV.objects.acreate(owner=user, title="CV", data=data)
         await self.async_client.aforce_login(user)
         response = await self.async_client.get(reverse("cvs:preview", args=[cv.pk]))
@@ -1030,8 +1119,10 @@ class DatedSectionsTests(TestCase):
 
 @override_settings(AI_ENABLED=False)
 class OfferToolsTests(TestCase):
-    OFFER = ("En Acme Fintech buscamos un/a Senior Backend Developer para nuestro equipo de pagos. "
-             "Requisitos: Python, Django, PostgreSQL y AWS. Valorable Kubernetes.")
+    OFFER = (
+        "En Acme Fintech buscamos un/a Senior Backend Developer para nuestro equipo de pagos. "
+        "Requisitos: Python, Django, PostgreSQL y AWS. Valorable Kubernetes."
+    )
 
     def setUp(self):
         self.user = User.objects.create_user("ana", email="ana@example.com", password="clave-segura-123")
@@ -1039,8 +1130,12 @@ class OfferToolsTests(TestCase):
         data["personal"].update(full_name="Ana Pérez", headline="Backend Developer", email="ana@example.com")
         sections = {s["type"]: s for s in data["sections"]}
         sections["experience"]["items"][0].update(
-            role="Backend Developer", organization="Startup SL", start="2019-01", current=True,
-            bullets="Mantuve la web corporativa\nReduje la latencia de la API de PostgreSQL un 40%")
+            role="Backend Developer",
+            organization="Startup SL",
+            start="2019-01",
+            current=True,
+            bullets="Mantuve la web corporativa\nReduje la latencia de la API de PostgreSQL un 40%",
+        )
         sections["skills"]["items"][0]["keywords"] = "Docker, Python, Django, PostgreSQL"
         data["target"]["offer"] = self.OFFER
         self.data = data
@@ -1056,8 +1151,10 @@ class OfferToolsTests(TestCase):
     def test_offer_analysis_rules(self):
         self.assertEqual(offers.title_from_rules(self.OFFER), "Senior Backend Developer")
         self.assertEqual(offers.company_from_rules(self.OFFER), "Acme Fintech")
-        self.assertEqual(offers.title_from_rules("Telefónica selecciona Técnico/a de Soporte IT para Madrid."),
-                         "Técnico/a de Soporte IT")
+        self.assertEqual(
+            offers.title_from_rules("Telefónica selecciona Técnico/a de Soporte IT para Madrid."),
+            "Técnico/a de Soporte IT",
+        )
 
     async def test_cover_letter(self):
         await self.async_client.aforce_login(self.user)
@@ -1101,8 +1198,9 @@ class ReviewRegressionTests(TestCase):
 
         cache.clear()
         self.user = User.objects.create_user("ana", password="clave-segura-123")
-        self.cv = CV.objects.create(owner=self.user, title="CV privado para Empresa X",
-                                    data=initial_data("chronological"))
+        self.cv = CV.objects.create(
+            owner=self.user, title="CV privado para Empresa X", data=initial_data("chronological")
+        )
 
     def test_hostile_text_is_parsed_in_linear_time(self):
         import time
@@ -1125,15 +1223,18 @@ class ReviewRegressionTests(TestCase):
         data = initial_data("chronological")
         data["sections"][3]["items"] = [{"keywords": ", ".join(f"s{n}x{i}" for i in range(80))} for n in range(5)]
         response = await self.async_client.post(
-            reverse("cvs:save", args=[self.cv.pk]), json.dumps({"version": self.cv.version, "data": data}),
-            content_type="application/json")
+            reverse("cvs:save", args=[self.cv.pk]),
+            json.dumps({"version": self.cv.version, "data": data}),
+            content_type="application/json",
+        )
         self.assertEqual(response.status_code, 400)
         self.assertIn("300 habilidades", response.json()["detail"])
 
     async def test_infinity_version_is_a_400(self):
         await self.async_client.aforce_login(self.user)
-        response = await self.async_client.post(reverse("cvs:save", args=[self.cv.pk]),
-                                                '{"version": Infinity, "data": {}}', content_type="application/json")
+        response = await self.async_client.post(
+            reverse("cvs:save", args=[self.cv.pk]), '{"version": Infinity, "data": {}}', content_type="application/json"
+        )
         self.assertEqual(response.status_code, 400)
 
     async def test_public_page_never_shows_internal_title(self):
@@ -1147,8 +1248,10 @@ class ReviewRegressionTests(TestCase):
         data = initial_data("chronological")
         data["dismissed"] = [f"exp:weak:gone{n}" for n in range(300)] + ["personal:name", "guide:tailor"]
         response = await self.async_client.post(
-            reverse("cvs:save", args=[self.cv.pk]), json.dumps({"version": self.cv.version, "data": data}),
-            content_type="application/json")
+            reverse("cvs:save", args=[self.cv.pk]),
+            json.dumps({"version": self.cv.version, "data": data}),
+            content_type="application/json",
+        )
         self.assertEqual(response.status_code, 200)
         await self.cv.arefresh_from_db()
         self.assertEqual(self.cv.data["dismissed"], ["personal:name", "guide:tailor"])
