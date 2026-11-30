@@ -69,6 +69,7 @@ class Item(Base):
     # skills / projects / certifications / languages / custom
     name: ShortText = ""
     keywords: Annotated[str, StringConstraints(max_length=1000)] = ""
+    technologies: Annotated[str, StringConstraints(max_length=600)] = ""
     language: ShortText = ""
     level: ShortText = ""
     url: ShortText = ""

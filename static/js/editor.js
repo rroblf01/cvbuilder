@@ -156,7 +156,7 @@
       requestAnimationFrame(() => autoGrow(input));
     } else {
       const type = { month: "month", url: "url", email: "email", tel: "tel" }[def.kind] || "text";
-      input = h("input", { type, id, placeholder: def.placeholder || "", maxlength: 200 });
+      input = h("input", { type, id, placeholder: def.placeholder || "", maxlength: def.maxlength || 200 });
       input.value = obj[def.key] || "";
       if (def.autocomplete) input.setAttribute("autocomplete", def.autocomplete);
     }
@@ -350,7 +350,7 @@
         if (["start", "end", "current"].includes(key)) updateDuration();
         if (key === "current" && endInput) endInput.disabled = input.checked;
       });
-      if (def.kind === "lines" || def.kind === "textarea") el.classList.add("span-2");
+      if (def.kind === "lines" || def.kind === "textarea" || def.wide) el.classList.add("span-2");
       if (def.key === "end") endInput = el.querySelector("input");
       fieldsBox.append(el);
     }

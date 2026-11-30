@@ -452,7 +452,9 @@ async def _fix_skills_add(data: dict, lang: str) -> Proposal:
             found += [s for s in ai.grounded_spans(answer, line) if len(s.split()) <= 3]
         proposal.ai_used = True
     summary = " ".join(s.get("text", "") for s in _sections(data, "summary"))
-    found += _candidates_from_offer("\n".join(bullets + [summary]))
+    # Technologies listed in each job come first: the user already wrote them.
+    technologies = [t for _, i in _experience_items(data) for t in split_keywords(i.get("technologies", ""))]
+    found = technologies + found + _candidates_from_offer("\n".join(bullets + [summary]))
     seen: set[str] = set()
     for skill in found:
         key = fold(skill)

@@ -108,4 +108,7 @@ def plain_text(data: dict, lang: str = "es") -> str:
             if item.get("url"):
                 out.append(item["url"])
             out += [f"- {b}" for b in lines(item.get("bullets", ""))]
+            if item.get("technologies"):
+                label = "Technologies" if lang == "en" else "Tecnologías"
+                out.append(f"{label}: {', '.join(split_keywords(item['technologies']))}")
     return "\n".join(out).strip() + "\n"

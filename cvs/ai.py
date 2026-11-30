@@ -409,12 +409,15 @@ async def review_cv(data: dict, lang: str = "es") -> AIReview:
 
     missing_skills: list[str] = []
     seen: set[str] = set()
-    for (line, _), answer in zip(bullets, skill_answers):
-        for skill in grounded_spans(answer, line):
-            key = fold(skill)
-            if 1 < len(skill) <= 40 and len(skill.split()) <= 3 and key not in known_skills and key not in seen:
-                seen.add(key)
-                missing_skills.append(skill)
+    # Technologies the user listed in each job, then the ones the model found in the achievements.
+    candidates = [t for s in sections if s["type"] == "experience" for i in s.get("items", [])
+                  for t in split_keywords(i.get("technologies", ""))]
+    candidates += [skill for (line, _), answer in zip(bullets, skill_answers) for skill in grounded_spans(answer, line)]
+    for skill in candidates:
+        key = fold(skill)
+        if 1 < len(skill) <= 40 and len(skill.split()) <= 3 and key not in known_skills and key not in seen:
+            seen.add(key)
+            missing_skills.append(skill)
     if missing_skills:
         skills_section = next((s for s in sections if s["type"] == "skills"), None)
         review.findings.append(AIFinding(

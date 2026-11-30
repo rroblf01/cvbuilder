@@ -195,7 +195,8 @@ def run_checks(data: dict, lang: str = "es") -> list[Finding]:
         if dupes:
             add("skills:dupes", LOW, "Habilidades repetidas", "Repetidas: " + ", ".join(dupes[:5]) + ".", sid)
         if all_bullets:
-            evidence = fold(" ".join(all_bullets + [summary_text]))
+            technologies = [i.get("technologies", "") for _, i in exp_items]
+            evidence = fold(" ".join(all_bullets + technologies + [summary_text]))
             unproven = [s for s in skills if len(s) > 1 and fold(s) not in evidence]
             if len(unproven) > len(skills) * 0.6 and len(skills) >= 4:
                 add("skills:unproven", LOW, "Demuestra tus habilidades en la experiencia",

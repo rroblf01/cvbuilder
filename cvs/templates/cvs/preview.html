@@ -71,6 +71,9 @@
               {% with bullets=item.bullets|as_lines %}{% if bullets %}
                 <ul class="bullets">{% for b in bullets %}<li>{{ b }}</li>{% endfor %}</ul>
               {% endif %}{% endwith %}
+              {% with techs=item.technologies|as_keywords %}{% if techs %}
+                <p class="entry-tech"><strong class="tech-label">{% if lang == "en" %}Technologies{% else %}Tecnologías{% endif %}:</strong> <span class="tags">{% for t in techs %}<span class="tag">{{ t }}</span>{% if not forloop.last %}<span class="sep">, </span>{% endif %}{% endfor %}</span></p>
+              {% endif %}{% endwith %}
             </div>
             {% endif %}
           {% endfor %}

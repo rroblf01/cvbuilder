@@ -4,6 +4,7 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from pydantic import ValidationError
 
 from . import ai, checks, fixes, importer, keywords, photos, verbs
 from .models import CV
@@ -876,3 +877,41 @@ class DurationTests(TestCase):
         self.assertContains(response, '<span class="duration"> · 1 año y 9 meses</span>')
         response = await self.async_client.get(reverse("cvs:text", args=[cv.pk]))
         self.assertIn("(jun. 2020 – feb. 2022, 1 año y 9 meses)", response.content.decode())
+
+
+class TechnologiesTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ana", password="clave-segura-123")
+        self.data = initial_data("chronological")
+        self.job = self.data["sections"][1]["items"][0]
+        self.job.update(role="Dev", organization="Acme", start="2020-01", end="2021-01",
+                        bullets="Desarrollé la API de pagos", technologies="Python, Django, Redis")
+        self.data["sections"][3]["items"][0]["keywords"] = "Python"
+
+    def test_field_is_kept_and_limited(self):
+        self.assertEqual(normalize(self.data)["sections"][1]["items"][0]["technologies"], "Python, Django, Redis")
+        self.data["sections"][1]["items"][0]["technologies"] = "x" * 601
+        with self.assertRaises(ValidationError):
+            normalize(self.data)
+
+    async def test_shown_in_preview_and_text(self):
+        cv = await CV.objects.acreate(owner=self.user, title="CV", data=self.data)
+        await self.async_client.aforce_login(self.user)
+        response = await self.async_client.get(reverse("cvs:preview", args=[cv.pk]))
+        self.assertContains(response, '<span class="tag">Redis</span>')
+        response = await self.async_client.get(reverse("cvs:text", args=[cv.pk]))
+        self.assertIn("Tecnologías: Python, Django, Redis", response.content.decode())
+
+    @override_settings(AI_ENABLED=False)
+    async def test_missing_technologies_are_proposed_as_skills(self):
+        proposal = await fixes._fix_skills_add(self.data, "es")
+        added = [c.after for c in proposal.changes]
+        self.assertEqual(added[:2], ["Django", "Redis"])
+        self.assertNotIn("Python", added)
+
+    @override_settings(AI_ENABLED=False)
+    async def test_import_fills_technologies_per_job(self):
+        lines = SAMPLE_CV_LINES[:12] + ["TECNOLOGÍAS Y HERRAMIENTAS", "Python / Redis / Docker"] + SAMPLE_CV_LINES[12:]
+        data, _ = await importer.import_pdf(make_pdf(lines))
+        job = next(s for s in data["sections"] if s["type"] == "experience")["items"][0]
+        self.assertEqual(job["technologies"], "Python, Redis, Docker")

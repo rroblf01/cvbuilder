@@ -89,6 +89,8 @@ a { color: inherit; text-decoration: none; }
 .bullets li::marker { color: var(--accent); }
 
 .skill-group { margin: 0 0 4pt; }
+.entry-tech { margin: 4pt 0 0; font-size: .92em; color: var(--muted); }
+.tech-label { font-weight: 600; color: var(--ink); }
 .skill-label { font-weight: 700; }
 .languages { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4pt 18pt; }
 .languages .level { color: var(--muted); }
@@ -133,6 +135,7 @@ a { color: inherit; text-decoration: none; }
 }
 /* Skills as tags. The separators are kept as real text so the PDF still reads "A, B, C". */
 .theme-modern .tags { display: inline; }
+.theme-modern .entry-tech .tag { padding: 0 5pt; font-size: .95em; }
 .theme-modern .tag {
   display: inline-block; margin: 0 1pt 3pt 0; padding: 1pt 7pt; border-radius: 4pt;
   background: var(--accent-soft); color: color-mix(in srgb, var(--accent) 80%, black); font-weight: 500;

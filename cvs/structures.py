@@ -19,6 +19,8 @@ ITEM_FIELDS: dict[str, list[dict]] = {
         {"key": "bullets", "label": "Logros (uno por línea)", "kind": "lines",
          "placeholder": "Reduje el tiempo de respuesta de la API un 40% migrando a caché Redis.\n"
                         "Lideré un equipo de 4 personas en el lanzamiento de la app móvil."},
+        {"key": "technologies", "label": "Tecnologías y herramientas (separadas por comas)", "kind": "text",
+         "maxlength": 600, "wide": True, "placeholder": "Ej. Python, Django, PostgreSQL, Docker, Jira"},
     ],
     "education": [
         {"key": "degree", "label": "Titulación", "kind": "text", "placeholder": "Ej. Grado en Ingeniería Informática"},

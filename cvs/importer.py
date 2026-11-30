@@ -682,7 +682,9 @@ async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict
             if kind == "experience":
                 role = _choose(header, ai_answer.get(("role", id(entry))), ROLE_WORDS)
                 others = [h for h in header if h != role]
-                item.update(role=role, organization=" · ".join(others)[:200], bullets="\n".join(bullets))
+                technologies = ", ".join(dict.fromkeys(t for t in entry.skills if 1 < len(t) <= 40))
+                item.update(role=role, organization=" · ".join(others)[:200], bullets="\n".join(bullets),
+                            technologies=technologies[:600])
                 if entry.extra:
                     item["location"] = entry.extra[0][:200]
             elif kind == "education":
