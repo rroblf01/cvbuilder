@@ -330,3 +330,42 @@ class EditorUITests(StaticLiveServerTestCase):
         time.sleep(1.5)
         cv.refresh_from_db()
         self.assertEqual(cv.data["sections"][1]["items"][0]["bullets"], "Logro nuevo escrito a mano")
+
+    def test_company_logo_upload_and_scaled_preview(self):
+        data = initial_data("chronological")
+        job = data["sections"][1]["items"][0]
+        job.update(role="Dev", organization="Acme", start="2020-01", end="2021-01")
+        data["design"] = {"theme": "sidebar", "accent": "teal"}
+        cv = CV.objects.create(owner=self.user, title="CV", data=data)
+        self.login()
+        self.open_editor(cv)
+        b = self.browser
+        b.js(f"document.querySelector('[data-item=\"{job['id']}\"]').open = true; return true;")
+        # Simulate choosing a file: draw a small image and put it in the file input.
+        b.js(f"""
+            const canvas = document.createElement('canvas'); canvas.width = 80; canvas.height = 40;
+            const ctx = canvas.getContext('2d'); ctx.fillStyle = '#0a7'; ctx.fillRect(0, 0, 80, 40);
+            canvas.toBlob((blob) => {{
+              const input = document.querySelector('[data-item="{job["id"]}"] .logo-box input[type=file]');
+              const transfer = new DataTransfer();
+              transfer.items.add(new File([blob], 'logo.png', {{type: 'image/png'}}));
+              input.files = transfer.files;
+              input.dispatchEvent(new Event('change'));
+            }}, 'image/png');
+            return true;""")
+        b.wait(f"document.querySelector('[data-item=\"{job['id']}\"] img.logo-thumb')", 15)
+        from .models import CompanyLogo
+
+        self.assertTrue(CompanyLogo.objects.filter(cv=cv, item_id=job["id"]).exists())
+        # Design tab: the preview is rendered at desktop width and scaled, so the sidebar layout is kept.
+        b.js(CLICK_TEXT, ".tab", "Diseño")
+        b.wait("document.getElementById('preview-frame').contentDocument.querySelector('.cv-top .cv-side')", 20)
+        columns = b.wait(
+            "getComputedStyle(document.getElementById('preview-frame').contentDocument"
+            ".querySelector('.cv-top')).gridTemplateColumns",
+            10,
+        )
+        self.assertEqual(len(columns.split()), 2)
+        self.assertTrue(
+            b.js("return !!document.getElementById('preview-frame').contentDocument.querySelector('img.org-logo')")
+        )

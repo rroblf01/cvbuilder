@@ -18,6 +18,10 @@ import zlib
 logger = logging.getLogger(__name__)
 
 MAX_SIDE = 600
+# Company logos (overridable from settings with the same names).
+LOGO_MAX_BYTES = 300 * 1024
+LOGO_MAX_SIDE = 1000
+LOGOS_PER_CV = 30
 MIN_SIDE = 90
 SIGNATURES = {
     b"\xff\xd8\xff": "image/jpeg",

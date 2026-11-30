@@ -90,3 +90,9 @@ def level_score(level):
         if any(w in text for w in words):
             return score
     return 0
+
+
+@register.filter
+def get_item(mapping, key):
+    """``mapping[key]`` for templates (None when missing)."""
+    return (mapping or {}).get(key)

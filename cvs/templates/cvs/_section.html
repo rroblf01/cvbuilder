@@ -42,11 +42,13 @@
     {% if dates %}<span class="when"><span class="dates">{{ dates }}</span>{% if length %}<span class="duration"><span class="dur-sep"> · </span>{{ length }}</span>{% endif %}</span>{% endif %}
               {# djlint:on #}
             </div>
-            {% if heading.0 and heading.1 or item.location %}
-              {# djlint:off #}
-    <p class="entry-sub">{% if heading.0 and heading.1 %}<span class="org">{{ heading.1 }}</span>{% endif %}{% if heading.0 and heading.1 and item.location %}<span class="dot"> · </span>{% endif %}{% if item.location %}<span class="loc">{{ item.location }}</span>{% endif %}</p>
-              {# djlint:on #}
-            {% endif %}
+            {% with logo=logos|get_item:item.id %}
+              {% if heading.0 and heading.1 or item.location or logo %}
+                {# djlint:off #}
+    <p class="entry-sub">{% if logo %}<img class="org-logo" src="{{ logo }}" alt="" width="40" height="40">{% endif %}{% if heading.0 and heading.1 %}<span class="org">{{ heading.1 }}</span>{% endif %}{% if heading.0 and heading.1 and item.location %}<span class="dot"> · </span>{% endif %}{% if item.location %}<span class="loc">{{ item.location }}</span>{% endif %}</p>
+                {# djlint:on #}
+              {% endif %}
+            {% endwith %}
             {% if item.url %}<p class="entry-link"><a href="{{ item.url }}">{{ item.url|cut:"https://"|cut:"http://" }}</a></p>{% endif %}
             {% with bullets=item.bullets|as_lines %}
               {% if bullets %}

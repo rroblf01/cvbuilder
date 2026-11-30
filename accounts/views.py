@@ -131,6 +131,14 @@ async def export_view(request):
                 "public_link": {"slug": cv.public_slug, "published": cv.is_public},
                 "data": cv.data,
                 "previous_version": cv.previous_data,
+                "logos": [
+                    {
+                        "item_id": logo.item_id,
+                        "content_type": logo.content_type,
+                        "base64": base64.b64encode(bytes(logo.image)).decode(),
+                    }
+                    async for logo in cv.logos.all()
+                ],
                 "photo": {"content_type": cv.photo_type, "base64": base64.b64encode(bytes(cv.photo)).decode()}
                 if cv.photo
                 else None,

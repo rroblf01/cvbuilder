@@ -293,6 +293,11 @@ input[type=file] { font: inherit; padding: .4rem 0; }
 .photo-thumb.empty {
   display: grid; place-items: center; background: var(--surface-2); color: var(--muted); font-size: .75rem;
 }
+.logo-box { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; }
+.logo-thumb {
+  width: 64px; height: 40px; object-fit: contain; border: 1px solid var(--border); border-radius: 6px; background: #fff;
+}
+.logo-thumb.empty { display: grid; place-items: center; background: var(--surface-2); color: var(--muted); font-size: .72rem; }
 .photo-actions { display: grid; gap: .3rem; justify-items: start; }
 .photo-buttons { display: flex; gap: .35rem; flex-wrap: wrap; }
 .links { margin-top: .9rem; display: grid; gap: .5rem; justify-items: start; }
@@ -470,8 +475,14 @@ input[type=file] { font: inherit; padding: .4rem 0; }
 #share-status { word-break: break-all; color: var(--muted); }
 
 .preview-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+/* The preview is rendered at a desktop width (like the printed page) and scaled down to fit the panel, so
+   it looks exactly like the PDF instead of falling back to the CV's narrow-screen layout. */
+.preview-viewport {
+  position: relative; flex: 1; min-height: 70vh; overflow: hidden; border: 1px solid var(--border);
+  border-radius: 8px; background: #e7e9ee;
+}
 .preview-frame {
-  width: 100%; flex: 1; min-height: 70vh; border: 1px solid var(--border); border-radius: 8px; background: #fff;
+  position: absolute; top: 0; left: 0; width: 900px; border: 0; background: #fff; transform-origin: 0 0;
 }
 
 .offer-result h3 { font-size: .9rem; margin: .9rem 0 .4rem; }

@@ -55,3 +55,22 @@ class CV(models.Model):
     @classmethod
     def build(cls, owner, title: str, structure: str, language: str = "es") -> CV:
         return cls(owner=owner, title=title, structure=structure, language=language, data=initial_data(structure))
+
+
+class CompanyLogo(models.Model):
+    """Logo shown next to the organization of one CV entry (stored apart so autosaves stay small)."""
+
+    cv = models.ForeignKey(CV, on_delete=models.CASCADE, related_name="logos")
+    cv_id: int
+    item_id: str = models.CharField(max_length=32)  # ty: ignore[invalid-assignment]
+    image: bytes = models.BinaryField()  # ty: ignore[invalid-assignment]
+    content_type: str = models.CharField(max_length=20)  # ty: ignore[invalid-assignment]
+    updated_at: datetime = models.DateTimeField(auto_now=True)  # ty: ignore[invalid-assignment]
+
+    objects = models.Manager()  # explicit so the type checker knows it
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["cv", "item_id"], name="unique_logo_per_item")]  # noqa: RUF012
+
+    def __str__(self) -> str:
+        return f"Logo {self.item_id} ({self.cv_id})"

@@ -83,6 +83,10 @@ a { color: inherit; text-decoration: none; }
 .entry-sub { margin: 1pt 0 0; font-weight: 600; color: var(--accent); }
 .entry-sub .loc { font-weight: 400; color: var(--muted); }
 .entry-sub .dot { color: var(--muted); }
+.org-logo {
+  display: inline-block; width: auto; height: 1.15em; max-width: 4em; margin-right: 4pt; vertical-align: -.2em;
+  object-fit: contain;
+}
 .entry-link { margin: 1pt 0 0; font-size: .9em; color: var(--muted); }
 .bullets { margin: 4pt 0 0; padding-left: 13pt; }
 .bullets li { margin-bottom: 2pt; padding-left: 2pt; }
@@ -252,6 +256,8 @@ a { color: inherit; text-decoration: none; }
 .theme-sidebar .entry:last-child { border-bottom: 0; }
 .theme-sidebar .entry-sub { order: -1; margin: 0 0 6pt; font-size: 12pt; font-weight: 500; color: var(--ink); }
 .theme-sidebar .entry-sub .loc { font-size: 9pt; }
+.theme-sidebar .entry-sub:has(.org-logo) { display: flex; align-items: center; gap: 9pt; }
+.theme-sidebar .org-logo { height: 26pt; max-width: 60pt; margin: 0; border-radius: 3pt; }
 .theme-sidebar .entry-head { flex-direction: column; align-items: flex-start; gap: 1pt; }
 .theme-sidebar .entry-title { position: relative; font-size: 11pt; font-weight: 500; }
 .theme-sidebar .entry-title::before {

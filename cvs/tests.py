@@ -1306,3 +1306,64 @@ class SidebarThemeTests(TestCase):
         self.assertEqual(
             [level_score(v) for v in ("C2", "Nativo", "B2", "Intermedio", "A1", "", "xyz")], [5, 5, 3, 3, 1, 0, 0]
         )
+
+
+class LogoTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ana", password="clave-segura-123")
+        self.other = User.objects.create_user("luis", password="clave-segura-123")
+        self.data = initial_data("chronological")
+        self.job = self.data["sections"][1]["items"][0]
+        self.job.update(role="Dev", organization="Acme", start="2020-01", end="2021-01")
+        self.cv = CV.objects.create(owner=self.user, title="CV", data=self.data)
+        self.png = photos.encode_png(120, 60, 3, gradient_pixels(120, 60))
+
+    async def upload(self, item_id=None, data=None):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        url = reverse("cvs:logo_upload", args=[self.cv.pk, item_id or self.job["id"]])
+        upload = SimpleUploadedFile("logo.png", data or self.png, content_type="image/png")
+        return await self.async_client.post(url, {"logo": upload}, headers={"Accept": "application/json"})
+
+    async def test_upload_show_and_serve(self):
+        await self.async_client.aforce_login(self.user)
+        response = await self.upload()
+        self.assertEqual(response.status_code, 200)
+        preview = await self.async_client.get(reverse("cvs:preview", args=[self.cv.pk]))
+        self.assertContains(preview, 'class="org-logo"')
+        logo = await self.async_client.get(reverse("cvs:logo", args=[self.cv.pk, self.job["id"]]))
+        self.assertEqual(logo.content, self.png)
+        # public page uses the public URL; another user gets a 404 on the private one
+        await CV.objects.filter(pk=self.cv.pk).aupdate(public_slug="ana", is_public=True)
+        await self.async_client.aforce_login(self.other)
+        self.assertEqual(
+            (await self.async_client.get(reverse("cvs:logo", args=[self.cv.pk, self.job["id"]]))).status_code, 404
+        )
+        await self.async_client.alogout()
+        page = await self.async_client.get("/preview/ana/")
+        self.assertContains(page, f"/preview/ana/logo/{self.job['id']}/")
+        self.assertEqual((await self.async_client.get(f"/preview/ana/logo/{self.job['id']}/")).content, self.png)
+
+    async def test_rejects_unknown_entries_and_bad_images(self):
+        await self.async_client.aforce_login(self.user)
+        self.assertEqual((await self.upload(item_id="noexiste")).status_code, 400)
+        self.assertEqual((await self.upload(data=b"<svg/>")).status_code, 400)
+        huge = photos.encode_png(1200, 10, 1, bytes(1200 * 10))
+        self.assertEqual((await self.upload(data=huge)).status_code, 400)
+
+    async def test_deleting_the_entry_deletes_its_logo_and_duplicates_copy_it(self):
+        from .models import CompanyLogo
+
+        await self.async_client.aforce_login(self.user)
+        await self.upload()
+        await self.async_client.post(reverse("cvs:duplicate", args=[self.cv.pk]))
+        self.assertEqual(await CompanyLogo.objects.acount(), 2)
+        data = dict(self.data)
+        data["sections"] = [s for s in data["sections"] if s["type"] != "experience"]
+        await self.async_client.post(
+            reverse("cvs:save", args=[self.cv.pk]),
+            json.dumps({"version": self.cv.version, "data": data}),
+            content_type="application/json",
+        )
+        self.assertFalse(await CompanyLogo.objects.filter(cv_id=self.cv.pk).aexists())
+        self.assertEqual(await CompanyLogo.objects.acount(), 1)  # the duplicate keeps its copy

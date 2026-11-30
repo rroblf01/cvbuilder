@@ -29,6 +29,8 @@
   const statusEl = document.getElementById("save-status");
   let lastReview = initial.review;
   let photoUrl = initial.photo_url || "";
+  const logoUrls = Object.assign({}, initial.logos || {});  // item id -> logo URL
+  const LOGO_TYPES = ["experience", "education", "projects", "certifications"];
   let previousVersion = initial.previous || null;
 
   const uid = () => Math.random().toString(16).slice(2, 14);
@@ -197,24 +199,26 @@
   ];
 
   /** Resize in the browser (no imaging library on the server) and return a JPEG blob. */
-  async function resizeImage(file, maxSide = 600) {
+  async function resizeImage(file, maxSide = 600, type = "image/jpeg") {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
     const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (type === "image/jpeg") {  // JPEG has no transparency: paint a white background (PNG keeps it)
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close();
     return new Promise((resolve, reject) => canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error("No se ha podido procesar la imagen."))), "image/jpeg", 0.88));
+      (blob) => (blob ? resolve(blob) : reject(new Error("No se ha podido procesar la imagen."))), type, 0.88));
   }
 
-  async function sendPhoto(url, blob) {
+  async function sendPhoto(url, blob, field = "photo") {
     const body = new FormData();
-    if (blob) body.append("photo", blob, "foto.jpg");
+    if (blob) body.append(field, blob, field === "logo" ? "logo.png" : "foto.jpg");
     const response = await fetch(url, {
       method: "POST", body, credentials: "same-origin",
       headers: { "X-CSRFToken": csrfToken(), "Accept": "application/json" },
@@ -336,6 +340,52 @@
       .filter(Boolean).join(" y ");
   }
 
+  /** Logo of the company / school of an entry (stored apart from the CV data). */
+  function logoBox(item) {
+    const box = h("div", { class: "logo-box span-2" });
+    const message = h("small", { class: "muted" });
+    const url = (name) => urls[name].replace("ITEMID", item.id);
+    const render = () => {
+      const current = logoUrls[item.id];
+      const fileInput = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true });
+      fileInput.addEventListener("change", async () => {
+        const file = fileInput.files[0];
+        if (!file) return;
+        message.textContent = "Subiendo…";
+        try {
+          await flush();  // the entry must exist on the server
+          logoUrls[item.id] = await sendPhoto(url("logoUpload"), await resizeImage(file, 256, "image/png"), "logo");
+          message.textContent = "";
+          render();
+          refreshPreview();
+        } catch (err) {
+          message.textContent = err.message;
+        }
+      });
+      box.replaceChildren(
+        current ? h("img", { class: "logo-thumb", src: current, alt: "Logo" })
+          : h("div", { class: "logo-thumb empty", "aria-hidden": "true" }, "Logo"),
+        h("div", { class: "photo-buttons" },
+          h("button", { type: "button", class: "btn btn-sm", onclick: () => fileInput.click() },
+            current ? "Cambiar logo" : "Subir logo"),
+          current ? h("button", { type: "button", class: "btn btn-sm btn-danger-ghost", onclick: async () => {
+            try {
+              await sendPhoto(url("logoDelete"), null, "logo");
+              delete logoUrls[item.id];
+              render();
+              refreshPreview();
+            } catch (err) {
+              message.textContent = err.message;
+            }
+          } }, "Quitar") : null),
+        h("small", { class: "muted" }, "Opcional: logo de la empresa o del centro (PNG con fondo transparente)."),
+        message,
+        fileInput);
+    };
+    render();
+    return box;
+  }
+
   function itemCard(section, item, index) {
     const meta = catalog.sections[section.type];
     const summaryText = h("span", { class: "item-title" }, itemSummary(section.type, item));
@@ -345,6 +395,7 @@
     };
     updateDuration();
     const fieldsBox = h("div", { class: "grid-2" });
+    if (LOGO_TYPES.includes(section.type)) fieldsBox.append(logoBox(item));
     let endInput = null;
     for (const def of meta.fields) {
       const el = field(item, def, (key, input) => {
@@ -772,6 +823,18 @@
       if (activeTab === "preview") refreshPreview("visible");
     });
   });
+
+  // Scale the desktop-width preview to the width of the panel.
+  const PREVIEW_WIDTH = 900;  // > the CV's narrow-screen breakpoint (800px), like a printed page
+  const viewport = document.getElementById("preview-viewport");
+  function fitPreview() {
+    const width = viewport.clientWidth;
+    if (!width) return;  // panel hidden
+    const scale = width / PREVIEW_WIDTH;
+    frame.style.transform = `scale(${scale})`;
+    frame.style.height = `${viewport.clientHeight / scale}px`;
+  }
+  new ResizeObserver(fitPreview).observe(viewport);
 
   // A second, off-screen frame with a desktop width measures the page count after every save
   // (a hidden display:none iframe is not laid out, so the visible preview cannot be used for that).

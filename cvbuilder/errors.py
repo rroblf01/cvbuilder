@@ -80,7 +80,7 @@ def not_found_response(request) -> HttpResponse:
         return JsonResponse({"error": "not_found", "detail": "No existe o no tienes acceso."}, status=404)
     if path.startswith(
         settings.STATIC_URL if settings.STATIC_URL.startswith("/") else f"/{settings.STATIC_URL}"
-    ) or path.rstrip("/").endswith("/foto"):
+    ) or re.search(r"/(foto|logo/[\w-]+)/?$", path):
         return HttpResponse("Not found", status=404, content_type="text/plain; charset=utf-8")
     if path.startswith(reverse("accounts:signup")):
         return _redirect_home(

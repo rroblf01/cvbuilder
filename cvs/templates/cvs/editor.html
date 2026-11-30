@@ -164,10 +164,12 @@
            title="Así extrae el texto un ATS">Ver como texto (ATS)</a>
         <a class="btn btn-sm btn-ghost" href="{% url 'cvs:export' cv.pk %}">Exportar JSON</a>
       </div>
-      <iframe id="preview-frame"
-              class="preview-frame"
-              title="Vista previa del CV"
-              data-src="{% url 'cvs:preview' cv.pk %}"></iframe>
+      <div class="preview-viewport" id="preview-viewport">
+        <iframe id="preview-frame"
+                class="preview-frame"
+                title="Vista previa del CV"
+                data-src="{% url 'cvs:preview' cv.pk %}"></iframe>
+      </div>
     </div>
     <div class="tab-panel" data-panel="offer" hidden>
       <p class="muted small">
@@ -220,6 +222,8 @@
        data-photo-upload="{% url 'cvs:photo_upload' cv.pk %}"
        data-photo-delete="{% url 'cvs:photo_delete' cv.pk %}"
        data-share="{% url 'cvs:share' cv.pk %}"
+       data-logo-upload="{% url 'cvs:logo_upload' cv.pk 'ITEMID' %}"
+       data-logo-delete="{% url 'cvs:logo_delete' cv.pk 'ITEMID' %}"
        data-ai-fix="{% url 'cvs:ai_fix' cv.pk %}"
        data-ai-letter="{% url 'cvs:ai_letter' cv.pk %}"
        data-ai-tailor="{% url 'cvs:ai_tailor' cv.pk %}"

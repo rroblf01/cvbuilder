@@ -33,6 +33,10 @@ def body_limit_for(path: str) -> int:
         return settings.CV_MAX_PDF_BYTES + MULTIPART_OVERHEAD
     if re.fullmatch(r"/\d+/foto/subir/", path):
         return settings.CV_MAX_PHOTO_BYTES + MULTIPART_OVERHEAD
+    if re.fullmatch(r"/\d+/logo/[\w-]+/subir/", path):
+        from cvs.photos import LOGO_MAX_BYTES
+
+        return getattr(settings, "CV_LOGO_MAX_BYTES", LOGO_MAX_BYTES) + MULTIPART_OVERHEAD
     return settings.CV_MAX_REQUEST_BYTES
 
 
@@ -162,7 +166,7 @@ RULES = [
     Rule("import", "POST", re.compile(r"^/importar/$"), "user", 10, 60 * 60),
     Rule("create", "POST", re.compile(r"^/(nuevo|\d+/duplicar)/$"), "user", 30, 60 * 60),
     Rule("save", "POST", re.compile(r"^/\d+/guardar/$"), "user", 600, 10 * 60),
-    Rule("photo", "POST", re.compile(r"^/\d+/foto/(subir|quitar)/$"), "user", 30, 60 * 60),
+    Rule("photo", "POST", re.compile(r"^/\d+/(foto|logo/[\w-]+)/(subir|quitar)/$"), "user", 60, 60 * 60),
     Rule("share", "POST", re.compile(r"^/\d+/compartir/$"), "user", 30, 60 * 60),
     Rule("public", "GET", re.compile(r"^/preview/"), "ip", 120, 60),
     Rule("version", "POST", re.compile(r"^/\d+/version/"), "user", 60, 60 * 60),

@@ -23,7 +23,7 @@ from django.views.decorators.http import require_GET, require_POST
 from cvbuilder.asyncutils import arender
 
 from . import ai, checks, fixes, importer, keywords, letters, offers, photos
-from .models import CV
+from .models import CV, CompanyLogo
 from .render import plain_text
 from .schema import LimitError, normalize
 from .structures import STRUCTURES, editor_catalog
@@ -60,6 +60,23 @@ def json_errors(view):
             )
 
     return wrapper
+
+
+async def _logo_urls(cv: CV, public_slug: str = "") -> dict[str, str]:
+    """{item id: logo URL} for the entries of a CV (public URLs when ``public_slug`` is given)."""
+    urls = {}
+    async for item_id, updated_at in CompanyLogo.objects.filter(cv_id=cv.pk).values_list("item_id", "updated_at"):
+        path = (
+            reverse("public_logo", args=[public_slug, item_id])
+            if public_slug
+            else reverse("cvs:logo", args=[cv.pk, item_id])
+        )
+        urls[item_id] = f"{path}?v={updated_at.timestamp():.0f}"
+    return urls
+
+
+def _item_ids(data: dict) -> set[str]:
+    return {item.get("id") for section in data.get("sections", []) for item in section.get("items", [])}
 
 
 def _photo_url(cv: CV) -> str:
@@ -208,6 +225,12 @@ async def cv_duplicate(request, pk: int):
     if not await _save_within_quota(clone):
         messages.error(request, _quota_message())
         return redirect("cvs:list")
+    await CompanyLogo.objects.abulk_create(
+        [
+            CompanyLogo(cv=clone, item_id=logo.item_id, image=logo.image, content_type=logo.content_type)
+            async for logo in CompanyLogo.objects.filter(cv_id=cv.pk)
+        ]
+    )
     messages.success(request, "CV duplicado. Adáptalo a la nueva oferta.")
     return redirect("cvs:edit", pk=clone.pk)
 
@@ -240,6 +263,7 @@ async def cv_edit(request, pk: int):
                 "data": cv.data,
                 "review": await areview(cv.data, cv.language),
                 "photo_url": _photo_url(cv),
+                "logos": await _logo_urls(cv),
                 "previous": _previous_info(cv.previous_saved_at) if cv.previous_data else None,
                 "share": {
                     "public": cv.is_public,
@@ -309,6 +333,8 @@ async def cv_save(request, pk: int):
             },
             status=409,
         )
+    # Logos of entries that no longer exist are deleted.
+    await CompanyLogo.objects.filter(cv_id=pk).exclude(item_id__in=_item_ids(data)).adelete()
     response = {
         "version": version + 1,
         "saved_at": timezone.localtime().strftime("%H:%M:%S"),
@@ -327,7 +353,13 @@ async def cv_preview(request, pk: int):
     return await arender(
         request,
         "cvs/preview.html",
-        {"cv": cv, "data": cv.data, "lang": cv.language, "photo_url": _photo_url(cv) if show else ""},
+        {
+            "cv": cv,
+            "data": cv.data,
+            "lang": cv.language,
+            "photo_url": _photo_url(cv) if show else "",
+            "logos": await _logo_urls(cv),
+        },
     )
 
 
@@ -561,7 +593,14 @@ async def public_preview(request, slug: str):
     response = await arender(
         request,
         "cvs/preview.html",
-        {"cv": cv, "data": cv.data, "lang": cv.language, "photo_url": photo_url, "public": True},
+        {
+            "cv": cv,
+            "data": cv.data,
+            "lang": cv.language,
+            "photo_url": photo_url,
+            "public": True,
+            "logos": await _logo_urls(cv, public_slug=slug),
+        },
     )
     return _no_index(response)
 
@@ -658,6 +697,7 @@ async def cv_version_preview(request, pk: int):
             "lang": cv.language,
             "photo_url": _photo_url(cv) if show else "",
             "previous_label": _previous_label(cv.previous_saved_at),
+            "logos": await _logo_urls(cv),
         },
     )
 
@@ -715,3 +755,74 @@ async def ai_tailor(request, pk: int):
     if error:
         return error
     return JsonResponse(fixes.propose_tailoring(cv.data, info, cv.language).as_dict())
+
+
+def _logo_limit(name: str) -> int:
+    return getattr(settings, f"CV_{name}", getattr(photos, name))
+
+
+def _image_response(image: bytes, content_type: str) -> HttpResponse:
+    if content_type not in ("image/jpeg", "image/png", "image/webp"):
+        raise Http404
+    response = HttpResponse(bytes(image), content_type=content_type)
+    response["Content-Security-Policy"] = "default-src 'none'"
+    return response
+
+
+@login_required
+@require_GET
+async def cv_logo(request, pk: int, item_id: str):
+    cv = await _get_cv(request, pk)
+    logo = await aget_object_or_404(CompanyLogo, cv_id=cv.pk, item_id=item_id)
+    response = _image_response(logo.image, logo.content_type)
+    response["Cache-Control"] = "private, max-age=86400"
+    return response
+
+
+def _read_logo_upload(request) -> bytes | None:
+    """Blocking: parse the multipart body and read the file."""
+    upload = request.FILES.get("logo")
+    if upload is None or upload.size > _logo_limit("LOGO_MAX_BYTES"):
+        return None
+    return upload.read()
+
+
+@login_required
+@require_POST
+@json_errors
+async def cv_logo_upload(request, pk: int, item_id: str):
+    cv = await _get_cv(request, pk)
+    if item_id not in _item_ids(cv.data):
+        return JsonResponse(
+            {"error": "unknown_item", "detail": "Guarda la entrada antes de añadir el logo."}, status=400
+        )
+    if not await CompanyLogo.objects.filter(
+        cv_id=cv.pk, item_id=item_id
+    ).aexists() and await CompanyLogo.objects.filter(cv_id=cv.pk).acount() >= _logo_limit("LOGOS_PER_CV"):
+        return JsonResponse({"error": "too_many", "detail": "Has llegado al máximo de logos en este CV."}, status=400)
+    data = await sync_to_async(_read_logo_upload, thread_sensitive=False)(request)
+    content_type, error = photos.validate_photo(
+        data or b"", _logo_limit("LOGO_MAX_BYTES"), _logo_limit("LOGO_MAX_SIDE")
+    )
+    if content_type is None:
+        return JsonResponse({"error": "invalid_logo", "detail": error.replace("foto", "imagen")}, status=400)
+    logo, _ = await CompanyLogo.objects.aupdate_or_create(
+        cv_id=cv.pk, item_id=item_id, defaults={"image": data, "content_type": content_type}
+    )
+    return JsonResponse({"url": f"{reverse('cvs:logo', args=[cv.pk, item_id])}?v={logo.updated_at.timestamp():.0f}"})
+
+
+@login_required
+@require_POST
+@json_errors
+async def cv_logo_delete(request, pk: int, item_id: str):
+    cv = await _get_cv(request, pk)
+    await CompanyLogo.objects.filter(cv_id=cv.pk, item_id=item_id).adelete()
+    return JsonResponse({"url": ""})
+
+
+@require_GET
+async def public_logo(request, slug: str, item_id: str):
+    cv = await _get_public_cv(slug)
+    logo = await aget_object_or_404(CompanyLogo, cv_id=cv.pk, item_id=item_id)
+    return _no_index(_image_response(logo.image, logo.content_type))
