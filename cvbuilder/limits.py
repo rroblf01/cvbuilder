@@ -11,10 +11,6 @@ Abuse protection.
 * ``rate_limited``: the same counters, usable from views (e.g. per username
   on login).
 
-The cache is per process by default (LocMemCache). With several worker
-processes configure a shared cache (e.g. Redis) so limits are global.
-Behind a reverse proxy run Daphne with ``--proxy-headers`` so the client IP
-is the real one.
 """
 
 import json

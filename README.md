@@ -49,7 +49,7 @@ and runs under a strict Content Security Policy.
 uv sync
 uv run manage.py migrate
 uv run manage.py createsuperuser   # optional, for /admin/
-uv run manage.py runserver         # served by Daphne (ASGI)
+uv run manage.py runserver
 ```
 
 Open http://127.0.0.1:8000, create an account and start writing.
@@ -122,12 +122,9 @@ All settings come from environment variables:
 export DJANGO_DEBUG=0 DJANGO_SECRET_KEY='…' DJANGO_ALLOWED_HOSTS=cv.example.com
 uv run manage.py migrate
 uv run manage.py collectstatic --noinput
-uv run daphne -b 0.0.0.0 -p 8000 cvbuilder.asgi:application
+uv run saltare cvbuilder.asgi:application --host 0.0.0.0 --port 8000 
 ```
 
-Run Daphne with `--proxy-headers` behind a reverse proxy, so rate limits see
-the real client IP. The rate limit counters live in Django's cache (per
-process by default): with several worker processes configure a shared cache.
 
 Static files are served by [WhiteSnout](https://pypi.org/project/whitesnout/)
 from `staticfiles/static/`, with hashed file names (`ManifestStaticFilesStorage`)
