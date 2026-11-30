@@ -1,0 +1,119 @@
+# CV Builder
+
+A Django (ASGI) web app to write CVs that work for both human recruiters and the
+ATS / AI screening tools that read them first.
+
+- **Accounts**: sign up, log in, and keep a private list of CVs.
+- **CV list**: create, edit, duplicate (to tailor a CV to each job offer) and delete.
+- **Simple editor** generated from a section catalogue: personal data, summary,
+  experience, education, skills, languages, projects, certifications and a free
+  section. Sections can be renamed, reordered, hidden or removed.
+- **Starting structures**: chronological, skills first, first job, technical and
+  academic.
+- **Autosave** while you type (debounced), with optimistic locking so two tabs
+  cannot silently overwrite each other.
+- **Recommendations** for the AI-recruiting era, recalculated on every save, with
+  a 0-100 readiness score. They are suggestions: each one can be ignored.
+- **Job offer match**: paste an offer and see which of its keywords your CV
+  covers.
+- **AI review** with a small local model (Ollama) through `pydantic_ai`.
+- **Exports**: printable one-column page (print to PDF), plain text "as an ATS
+  reads it", and JSON.
+
+The interface is plain HTML, CSS and JavaScript (no build step, no frameworks)
+and runs under a strict Content Security Policy.
+
+## Requirements
+
+- Python 3.15 and [uv](https://docs.astral.sh/uv/)
+- Optional: an [Ollama](https://ollama.com) server for the AI features
+
+## Getting started
+
+```bash
+uv sync
+uv run manage.py migrate
+uv run manage.py createsuperuser   # optional, for /admin/
+uv run manage.py runserver         # served by Daphne (ASGI)
+```
+
+Open http://127.0.0.1:8000, create an account and start writing.
+
+Run the tests with:
+
+```bash
+uv run manage.py test
+```
+
+## Configuration
+
+All settings come from environment variables:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DJANGO_DEBUG` | `1` | Set to `0` in production. |
+| `DJANGO_SECRET_KEY` | dev-only key | **Required** when debug is off. |
+| `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Comma separated. |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | – | Comma separated, e.g. `https://cv.example.com`. |
+| `DJANGO_DB_PATH` | `db.sqlite3` | SQLite database file. |
+| `DJANGO_TIME_ZONE` | `Europe/Madrid` | |
+| `OLLAMA_BASE_URL` | see `settings.py` | OpenAI-compatible endpoint of the Ollama server. |
+| `OLLAMA_MODEL` | `ollama:granite4:350m` | `pydantic_ai` model name. |
+| `OLLAMA_API_KEY` | – | Only if your Ollama server requires one. |
+| `CV_AI_ENABLED` | `1` | Set to `0` to hide every AI feature. |
+| `CV_AI_TIMEOUT` | `45` | Seconds allowed for a whole AI review. |
+| `CV_AI_CONCURRENCY` | `4` | Parallel requests to the model per review. |
+| `CV_ALLOW_SIGNUP` | `1` | Set to `0` to disable public registration. |
+
+## Production
+
+```bash
+export DJANGO_DEBUG=0 DJANGO_SECRET_KEY='…' DJANGO_ALLOWED_HOSTS=cv.example.com
+uv run manage.py migrate
+uv run manage.py collectstatic --noinput
+uv run daphne -b 0.0.0.0 -p 8000 cvbuilder.asgi:application
+```
+
+Static files are served by [WhiteSnout](https://pypi.org/project/whitesnout/)
+from `staticfiles/static/`. Put a TLS-terminating reverse proxy in front.
+
+## How it works
+
+### Async all the way
+
+The project only exposes an ASGI application. Every view is `async def` and uses
+Django's native async APIs (`aauthenticate`, `alogin`, `alogout`, `aget`,
+`aupdate`, `asave`, `adelete`, `async for`…). Where Django is still synchronous,
+`cvbuilder/asyncutils.py` provides async wrappers that run the work in a thread:
+template rendering, password validation and password hashing.
+
+### Recommendations (`cvs/checks.py`)
+
+Deterministic rules that run on every autosave: missing contact data, headline,
+summary length, clichés, weak openers ("me encargaba de…"), achievements without
+figures, dates, reverse-chronological order, skills not backed by experience,
+non-standard section titles, emojis, personal data that may introduce bias…
+plus a guide of general advice for AI-driven recruiting.
+
+### AI review with a small model (`cvs/ai.py`)
+
+The default model is tiny (350M parameters), so it is never asked for an open
+opinion. The prompts were chosen by measuring them on a labelled set of CV lines:
+
+- Direct yes/no classification was close to random, but **copying a span** of
+  the text ("copy the result mentioned in this line, or answer NONE") was
+  accurate. Every diagnostic is therefore an extraction, and an answer is only
+  trusted when its words really appear in the CV (**grounding**).
+- Few-shot examples are sent as previous chat turns, which works better than
+  inline examples for small chat models.
+- **Rewrites are hybrid**: the opening verb is fixed with deterministic rules
+  (`cvs/verbs.py`, e.g. "programaba" → "Programé", "Gestión de" → "Gestioné")
+  and the model only appends a result with a `[X]` placeholder. Several
+  candidates are sampled, filtered (numbers kept, no invented names, no
+  nonsense like "reducing customer satisfaction") and the most repeated one is
+  suggested.
+- Job offer keywords are extracted by the model, grounded in the offer text and
+  merged with rule-based detection of technologies and acronyms.
+
+All model calls are async, limited by a semaphore and a global timeout. If the
+model is unavailable, the app keeps working without AI.

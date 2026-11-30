@@ -7,6 +7,7 @@ finders, so ``collectstatic`` is only needed for production.
 """
 
 import os
+from pathlib import Path
 
 from django.core.asgi import get_asgi_application
 
@@ -17,4 +18,8 @@ django_application = get_asgi_application()
 from django.conf import settings  # noqa: E402
 from whitesnout.django import get_static_application  # noqa: E402
 
-application = get_static_application(django_application, use_finders=settings.DEBUG)
+application = get_static_application(
+    django_application,
+    use_finders=settings.DEBUG,
+    directory=str(Path(settings.STATIC_ROOT).parent),
+)

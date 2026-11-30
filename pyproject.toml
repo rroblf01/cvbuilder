@@ -1,7 +1,7 @@
 [project]
 name = "cv-builder"
 version = "0.1.0"
-description = "Add your description here"
+description = "Async Django CV builder with ATS-oriented recommendations and AI review"
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [

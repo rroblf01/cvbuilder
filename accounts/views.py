@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.contrib.auth import aauthenticate, alogin, alogout, get_user_model
+from django.db import IntegrityError
 from django.http import Http404
 from django.shortcuts import redirect
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -59,9 +60,13 @@ async def signup_view(request):
                 form.add_error("password1", message)
         if not form.errors:
             new_user.password = await amake_password(password)
-            await new_user.asave()
-            await alogin(request, new_user, backend="django.contrib.auth.backends.ModelBackend")
-            return redirect(settings.LOGIN_REDIRECT_URL)
+            try:
+                await new_user.asave()
+            except IntegrityError:  # same username registered concurrently
+                form.add_error("username", "Ese nombre de usuario ya existe.")
+            else:
+                await alogin(request, new_user, backend="django.contrib.auth.backends.ModelBackend")
+                return redirect(settings.LOGIN_REDIRECT_URL)
 
     return await arender(request, "accounts/signup.html", {"form": form})
 

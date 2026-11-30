@@ -121,7 +121,10 @@ USE_TZ = True
 
 
 STATIC_URL = "static/"
-STATIC_ROOT = BASE_DIR / "staticfiles"
+# WhiteSnout resolves the full URL path ("/static/...") against its root
+# directory, so collected files live in staticfiles/static/ and only that
+# folder is exposed.
+STATIC_ROOT = BASE_DIR / "staticfiles" / "static"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 
 
