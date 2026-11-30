@@ -522,7 +522,8 @@
     lines[idx] = finding.suggestion;
     item.bullets = lines.join("\n");
     rerender();
-    button.replaceWith(h("span", { class: "applied small" }, "✓ Aplicada. Sustituye los [X] por tus cifras reales."));
+    button.replaceWith(h("span", { class: "applied small" },
+      finding.suggestion.includes("[X]") ? "✓ Aplicada. Sustituye los [X] por tus cifras reales." : "✓ Aplicada."));
   }
 
   if (aiBtn) {
@@ -548,13 +549,18 @@
             h("div", { class: "finding-head" }, h("span", { class: "badge badge-ai" }, "IA"), h("strong", {}, f.title)),
             h("p", {}, f.detail),
             f.original ? h("blockquote", {}, f.original) : null,
+            f.skills && f.skills.length ? h("div", { class: "chips" }, f.skills.map((k) =>
+              h("button", { type: "button", class: "chip chip-missing", title: "Añadir a habilidades",
+                onclick: (e) => { addSkill(k); e.currentTarget.replaceWith(h("span", { class: "chip chip-ok" }, k)); } },
+              `+ ${k}`))) : null,
             f.suggestion ? h("div", { class: "suggestion" },
               h("span", { class: "muted small" }, "Sugerencia:"),
               h("p", {}, f.suggestion),
               h("button", { type: "button", class: "btn btn-sm",
                 onclick: (e) => applySuggestion(f, e.currentTarget) }, "Aplicar")) : null,
             h("div", { class: "finding-actions" },
-              h("button", { type: "button", class: "link-btn", onclick: () => goTo(f.section, f.item) }, "Ir"))))));
+              f.section ? h("button", { type: "button", class: "link-btn", onclick: () => goTo(f.section, f.item) },
+                "Ir") : null)))));
       } catch (err) {
         aiResult.replaceChildren(h("p", { class: "form-error" }, err.message));
       } finally {

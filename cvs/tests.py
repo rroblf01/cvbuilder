@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from . import ai, checks, keywords
+from . import ai, checks, keywords, verbs
 from .models import CV
 from .schema import normalize
 from .structures import STRUCTURES, initial_data
@@ -71,16 +71,46 @@ class KeywordTests(TestCase):
 
 
 class RewriteValidatorTests(TestCase):
-    def test_accepts_good_rewrite(self):
-        self.assertTrue(ai.validate_rewrite("coordinaba un equipo de 5 personas",
+    def test_accepts_result_clause(self):
+        self.assertTrue(ai.validate_rewrite("Coordiné un equipo de 5 personas",
                                             "Coordiné un equipo de 5 personas, reduciendo errores un [X]%.", "es"))
 
     def test_rejects_lost_numbers_and_invented_facts(self):
-        self.assertFalse(ai.validate_rewrite("coordinaba un equipo de 5 personas",
+        self.assertFalse(ai.validate_rewrite("Coordiné un equipo de 5 personas",
                                              "Coordiné un equipo de [X] personas.", "es"))
-        self.assertFalse(ai.validate_rewrite("programaba en python cosas del backend",
-                                             "Desarrollé APIs en Python con Kubernetes y AWS.", "es"))
-        self.assertFalse(ai.validate_rewrite("hacía informes", "Hacía informes mensuales para la dirección.", "es"))
+        self.assertFalse(ai.validate_rewrite("Programé en Python cosas del backend",
+                                             "Programé APIs en Python con Kubernetes y AWS.", "es"))
+        self.assertFalse(ai.validate_rewrite("Hice informes", "Hací informes mensuales para la dirección.", "es"))
+
+    def test_rejects_nonsense_direction(self):
+        self.assertFalse(ai.validate_rewrite("Gestioné las redes sociales",
+                                             "Gestioné las redes sociales, reduciendo los seguidores un [X]%.", "es"))
+        self.assertFalse(ai.validate_rewrite("Gestioné los pedidos",
+                                             "Gestioné los pedidos, aumentando los errores un [X]%.", "es"))
+
+    def test_grounding(self):
+        self.assertEqual(ai.grounded_spans("Python, Kubernetes", "Programé en Python"), ["Python"])
+        self.assertEqual(ai.grounded_spans("NONE", "lo que sea"), [])
+
+
+class VerbTests(TestCase):
+    def test_spanish_openers(self):
+        cases = {
+            "me encargaba de las ventas de la tienda": "Gestioné las ventas de la tienda",
+            "programaba en Python": "Programé en Python",
+            "Hacía informes mensuales": "Hice informes mensuales",
+            "era responsable de atender a los clientes": "Atendí a los clientes",
+            "Gestión de redes sociales": "Gestioné redes sociales",
+            "buscaba proveedores": "Busqué proveedores",
+            "organizaba eventos": "Organicé eventos",
+            "Responsable del taller": "Gestioné el taller",
+            "Lideré un equipo": "Lideré un equipo",
+        }
+        for line, expected in cases.items():
+            self.assertEqual(verbs.to_action_line(line), expected)
+
+    def test_english_openers(self):
+        self.assertEqual(verbs.to_action_line("responsible for the payroll", "en"), "Managed the payroll")
 
 
 @override_settings(AI_ENABLED=True)
@@ -175,10 +205,10 @@ class ViewTests(TestCase):
         data["sections"][0]["text"] = "Soy una persona trabajadora que busca trabajo."
         await self.cv.asave()
 
-        async def fake_diagnose(sem, question, text):
-            return question.key == "summary-generic"
+        async def fake_extract(sem, task, text):
+            return "NONE"
 
-        with mock.patch.object(ai, "_diagnose", fake_diagnose):
+        with mock.patch.object(ai, "_extract", fake_extract):
             response = await self.async_client.post(reverse("cvs:ai_review", args=[self.cv.pk]))
         body = response.json()
         self.assertEqual(response.status_code, 200)
