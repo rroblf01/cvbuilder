@@ -30,7 +30,7 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 
 from . import ai
-from .structures import SECTION_TYPES, empty_item, new_section
+from .structures import DEFAULT_DESIGN, SECTION_TYPES, empty_item, new_section
 from .textutils import EMAIL_RE, fold, split_keywords, words
 
 logger = logging.getLogger(__name__)
@@ -732,7 +732,8 @@ async def build_cv_data(parsed: ParsedCV, lang: str, use_ai: bool) -> tuple[dict
         item.update(title="Texto importado", bullets="\n".join(l.replace("\t", " ") for l in parsed.top)[:5000])
         section["items"] = [item]
 
-    return {"personal": personal, "sections": sections, "target": {"offer": ""}, "dismissed": []}, report
+    return {"personal": personal, "sections": sections, "target": {"offer": ""}, "dismissed": [],
+            "design": dict(DEFAULT_DESIGN)}, report
 
 
 def _choose(header: list[str], answer: str | None, keyword_re: re.Pattern | None) -> str:

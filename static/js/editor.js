@@ -23,6 +23,7 @@
   state.data.sections = state.data.sections || [];
   state.data.target = state.data.target || { offer: "" };
   state.data.dismissed = state.data.dismissed || [];
+  state.data.design = Object.assign({ theme: "modern", accent: "blue" }, state.data.design || {});
 
   const editorEl = document.getElementById("editor");
   const statusEl = document.getElementById("save-status");
@@ -431,6 +432,41 @@
     frame.src = `${frame.dataset.src}?t=${Date.now()}`;
   }
 
+  // ---------------------------------------------------------------- design
+  function renderDesign() {
+    const design = state.data.design;
+    const themeBox = document.getElementById("theme-options");
+    themeBox.replaceChildren(...Object.entries(catalog.themes).map(([key, theme]) => h("button", {
+      type: "button", role: "radio", class: `theme-option ${design.theme === key ? "selected" : ""}`,
+      "aria-checked": String(design.theme === key), title: theme.description,
+      onclick: () => setDesign({ theme: key }),
+    },
+    h("span", { class: `theme-thumb thumb-${key}`, "aria-hidden": "true" },
+      h("span", { class: "tt-head" }), h("span", { class: "tt-line" }), h("span", { class: "tt-line short" }),
+      h("span", { class: "tt-title" }), h("span", { class: "tt-line" }), h("span", { class: "tt-line short" })),
+    h("span", { class: "theme-name" }, theme.label))));
+
+    const accentBox = document.getElementById("accent-options");
+    accentBox.replaceChildren(...Object.entries(catalog.accents).map(([key, accent]) => {
+      const swatch = h("button", {
+        type: "button", role: "radio", class: `swatch ${design.accent === key ? "selected" : ""}`,
+        "aria-checked": String(design.accent === key), title: accent.label, "aria-label": accent.label,
+        onclick: () => setDesign({ accent: key }),
+      });
+      swatch.style.setProperty("--swatch", accent.hex);
+      return swatch;
+    }));
+    const current = catalog.accents[design.accent];
+    document.querySelector(".design-picker").style.setProperty("--picked", current ? current.hex : "#2f5bea");
+  }
+
+  function setDesign(change) {
+    Object.assign(state.data.design, change);
+    renderDesign();
+    changed();
+    save();  // apply right away: the preview reloads after the save
+  }
+
   // ---------------------------------------------------------------- job offer
   const offerEl = document.getElementById("offer-text");
   const offerResult = document.getElementById("offer-result");
@@ -572,4 +608,5 @@
   // ---------------------------------------------------------------- start
   renderEditor();
   renderReview(lastReview);
+  renderDesign();
 })();

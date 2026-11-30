@@ -18,8 +18,11 @@ ATS / AI screening tools that read them first.
 - **Job offer match**: paste an offer and see which of its keywords your CV
   covers.
 - **AI review** with a small local model (Ollama) through `pydantic_ai`.
-- **Exports**: printable one-column page (print to PDF), plain text "as an ATS
-  reads it", and JSON.
+- **Designs**: four visual themes (classic, modern, elegant, compact) and seven
+  accent colours. All of them keep a single column of real text, which is what
+  ATS parsers read reliably; colour, rules and icons are pure CSS decoration.
+- **Exports**: printable page (print to PDF), plain text "as an ATS reads it",
+  and JSON.
 
 The interface is plain HTML, CSS and JavaScript (no build step, no frameworks)
 and runs under a strict Content Security Policy.
@@ -76,7 +79,8 @@ uv run daphne -b 0.0.0.0 -p 8000 cvbuilder.asgi:application
 ```
 
 Static files are served by [WhiteSnout](https://pypi.org/project/whitesnout/)
-from `staticfiles/static/`. Put a TLS-terminating reverse proxy in front.
+from `staticfiles/static/`, with hashed file names (`ManifestStaticFilesStorage`)
+so they can be cached by browsers and still update right after a deploy. Put a TLS-terminating reverse proxy in front.
 
 ## How it works
 

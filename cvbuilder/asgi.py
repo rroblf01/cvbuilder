@@ -22,4 +22,6 @@ application = get_static_application(
     django_application,
     use_finders=settings.DEBUG,
     directory=str(Path(settings.STATIC_ROOT).parent),
+    # Development: never cache, so CSS/JS edits show up on reload.
+    **({"cache_max_age": 0} if settings.DEBUG else {}),
 )

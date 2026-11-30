@@ -348,6 +348,38 @@ input[type=file] { font: inherit; padding: .4rem 0; }
   vertical-align: -.1em; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* design picker */
+.design-picker { display: grid; gap: .65rem; --picked: #2f5bea; }
+.theme-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .45rem; }
+.theme-option {
+  display: grid; gap: .3rem; justify-items: center; padding: .4rem .3rem .35rem; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: .78rem; cursor: pointer;
+}
+.theme-option:hover { border-color: var(--primary); }
+.theme-option.selected { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); font-weight: 700; }
+.theme-thumb {
+  display: grid; gap: 3px; align-content: start; width: 100%; aspect-ratio: 3 / 4; padding: 5px; border-radius: 4px;
+  background: #fff; border: 1px solid #e3e6eb; overflow: hidden;
+}
+.theme-thumb span { display: block; height: 3px; border-radius: 2px; background: #c9ced6; }
+.theme-thumb .tt-head { height: 7px; width: 70%; background: #3b4250; }
+.theme-thumb .tt-title { height: 3px; width: 45%; margin-top: 4px; background: var(--picked); }
+.theme-thumb .short { width: 65%; }
+.thumb-classic .tt-head { border-bottom: 2px solid var(--picked); height: 9px; background: linear-gradient(#3b4250 0 6px, transparent 6px); }
+.thumb-modern { padding-top: 0; }
+.thumb-modern .tt-head { width: auto; height: 14px; margin: 0 -5px 3px; border-radius: 0; background: var(--picked); }
+.thumb-elegant { justify-items: center; }
+.thumb-elegant .tt-head { width: 60%; background: #6b7280; }
+.thumb-elegant .tt-title { width: 70%; height: 1px; }
+.thumb-compact { gap: 2px; }
+.thumb-compact .tt-title { width: 100%; height: 4px; opacity: .35; }
+.accent-options { display: flex; flex-wrap: wrap; gap: .45rem; }
+.swatch {
+  width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 2px solid var(--surface); background: var(--swatch);
+  box-shadow: 0 0 0 1px var(--border); cursor: pointer; padding: 0;
+}
+.swatch.selected { box-shadow: 0 0 0 2px var(--text); }
+
 .preview-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
 .preview-frame {
   width: 100%; flex: 1; min-height: 70vh; border: 1px solid var(--border); border-radius: 8px; background: #fff;

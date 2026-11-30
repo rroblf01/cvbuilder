@@ -365,3 +365,35 @@ class ImportTests(TestCase):
         response = await self.async_client.post(reverse("cvs:import"), {"file": bad})
         self.assertRedirects(response, reverse("cvs:list"), fetch_redirect_response=False)
         self.assertEqual(await CV.objects.filter(owner=self.user).acount(), 1)
+
+
+class DesignTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ana", password="clave-segura-123")
+        self.cv = CV.build(self.user, "Mi CV", "chronological")
+        self.cv.save()
+
+    def test_new_cvs_use_the_modern_theme(self):
+        self.assertEqual(self.cv.data["design"], {"theme": "modern", "accent": "blue"})
+
+    async def test_preview_uses_design_classes(self):
+        await self.async_client.aforce_login(self.user)
+        self.cv.data["design"] = {"theme": "elegant", "accent": "teal"}
+        await self.cv.asave()
+        response = await self.async_client.get(reverse("cvs:preview", args=[self.cv.pk]))
+        self.assertContains(response, 'class="cv theme-elegant accent-teal"')
+
+    async def test_legacy_cv_without_design_gets_defaults(self):
+        await self.async_client.aforce_login(self.user)
+        del self.cv.data["design"]
+        await self.cv.asave()
+        response = await self.async_client.get(reverse("cvs:preview", args=[self.cv.pk]))
+        self.assertContains(response, "theme-modern accent-blue")
+
+    async def test_unknown_theme_is_rejected(self):
+        await self.async_client.aforce_login(self.user)
+        data = dict(self.cv.data, design={"theme": "neon", "accent": "blue"})
+        payload = {"version": self.cv.version, "title": "x", "language": "es", "data": data}
+        response = await self.async_client.post(reverse("cvs:save", args=[self.cv.pk]), json.dumps(payload),
+                                                content_type="application/json")
+        self.assertEqual(response.status_code, 400)

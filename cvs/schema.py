@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-from .structures import SECTION_TYPES, new_id
+from .structures import ACCENTS, SECTION_TYPES, THEMES, new_id
 
 ShortText = Annotated[str, StringConstraints(strip_whitespace=False, max_length=200)]
 LongText = Annotated[str, StringConstraints(max_length=5000)]
@@ -100,11 +100,17 @@ class Target(Base):
     offer: Annotated[str, StringConstraints(max_length=15000)] = ""
 
 
+class Design(Base):
+    theme: Literal[tuple(THEMES)] = "modern"  # type: ignore[valid-type]
+    accent: Literal[tuple(ACCENTS)] = "blue"  # type: ignore[valid-type]
+
+
 class CVData(Base):
     personal: Personal = Field(default_factory=Personal)
     sections: list[Section] = Field(default_factory=list, max_length=20)
     target: Target = Field(default_factory=Target)
     dismissed: list[Annotated[str, StringConstraints(max_length=80)]] = Field(default_factory=list, max_length=200)
+    design: Design = Field(default_factory=Design)
 
 
 def normalize(data: dict) -> dict:

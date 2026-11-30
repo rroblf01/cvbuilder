@@ -1,60 +1,188 @@
-/* Printable CV: one column, real text, standard fonts. Readable by ATS parsers. */
-@page { size: A4; margin: 16mm 16mm 18mm; }
+/*
+ * Printable CV.
+ * Every theme keeps one column of real text in reading order (what ATS parsers
+ * handle best). Decoration (colour, rules, icons, timeline) is pure CSS, so it
+ * never ends up as text in the PDF.
+ */
+@page { size: A4; margin: 14mm 15mm 16mm; }
 
 * { box-sizing: border-box; }
-html { background: #e9ebef; }
-body {
-  margin: 0;
-  font-family: Calibri, Carlito, "Segoe UI", Arial, Helvetica, sans-serif;
-  font-size: 10.5pt;
-  line-height: 1.4;
-  color: #1a1a1a;
-}
-a { color: #1f4fbf; text-decoration: none; }
+html { background: #e7e9ee; }
+body { margin: 0; color: #1f2329; }
+a { color: inherit; text-decoration: none; }
 
+/* ---------- accent colours (classes: inline styles are blocked by the CSP) ---------- */
+.accent-blue { --accent: #2f5bea; }
+.accent-teal { --accent: #0f766e; }
+.accent-green { --accent: #2f7d32; }
+.accent-burgundy { --accent: #9f1239; }
+.accent-purple { --accent: #6d28d9; }
+.accent-orange { --accent: #c2410c; }
+.accent-graphite { --accent: #374151; }
+
+.cv {
+  --ink: #1f2329;
+  --muted: #5b6270;
+  --rule: #d9dde4;
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, white);
+  --accent-mid: color-mix(in srgb, var(--accent) 35%, white);
+  --font: "Segoe UI", Calibri, Carlito, "Helvetica Neue", Arial, sans-serif;
+  --size: 10.3pt;
+  --gap: 12pt;
+  max-width: 210mm;
+  min-height: 297mm;
+  margin: 1.5rem auto;
+  padding: 15mm 16mm;
+  background: #fff;
+  box-shadow: 0 4px 24px rgba(15, 23, 42, .12);
+  font-family: var(--font);
+  font-size: var(--size);
+  line-height: 1.45;
+  color: var(--ink);
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* ---------- shared structure ---------- */
+.cv-header { margin-bottom: var(--gap); }
+.cv h1 { margin: 0; font-size: 24pt; line-height: 1.1; letter-spacing: -.01em; }
+.headline { margin: 3pt 0 0; font-size: 12pt; font-weight: 600; color: var(--accent); }
+.contact { list-style: none; margin: 8pt 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 3pt 14pt;
+  color: var(--muted); font-size: .93em; }
+.ci { display: inline-flex; align-items: center; gap: 5pt; }
+.ci::before {
+  content: ""; width: 10pt; height: 10pt; flex-shrink: 0; background: var(--accent);
+  -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat;
+}
+.ci-email { --icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='5' width='18' height='14' rx='2'/><path d='m3 7 9 6 9-6'/></svg>"); }
+.ci-phone { --icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 5a2 2 0 0 1 2-2z'/></svg>"); }
+.ci-location { --icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z'/><circle cx='12' cy='9' r='2.5'/></svg>"); }
+.ci-link { --icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1'/><path d='M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'/></svg>"); }
+
+.cv-section { margin-top: var(--gap); }
+.cv h2 { margin: 0 0 6pt; font-size: 10.5pt; text-transform: uppercase; letter-spacing: .09em; color: var(--accent); }
+.cv p { margin: 0 0 4pt; }
+.summary p:last-child { margin-bottom: 0; }
+
+.entry { break-inside: avoid; margin-bottom: 9pt; }
+.entry:last-child { margin-bottom: 0; }
+.entry-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12pt; }
+.entry-title { margin: 0; font-size: 10.8pt; font-weight: 700; }
+.dates { flex-shrink: 0; font-size: .9em; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.entry-sub { margin: 1pt 0 0; font-weight: 600; color: var(--accent); }
+.entry-sub .loc { font-weight: 400; color: var(--muted); }
+.entry-sub .dot { color: var(--muted); }
+.entry-link { margin: 1pt 0 0; font-size: .9em; color: var(--muted); }
+.bullets { margin: 4pt 0 0; padding-left: 13pt; }
+.bullets li { margin-bottom: 2pt; padding-left: 2pt; }
+.bullets li::marker { color: var(--accent); }
+
+.skill-group { margin: 0 0 4pt; }
+.skill-label { font-weight: 700; }
+.languages { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4pt 18pt; }
+.languages .level { color: var(--muted); }
+
+/* ======================= Classic ======================= */
+.theme-classic { --font: Calibri, Carlito, "Segoe UI", Arial, Helvetica, sans-serif; }
+.theme-classic .cv-header { padding-bottom: 10pt; border-bottom: 2pt solid var(--accent); }
+.theme-classic .headline { color: var(--ink); }
+.theme-classic h2 { color: var(--ink); padding-bottom: 3pt; border-bottom: .8pt solid var(--rule); }
+.theme-classic .entry-sub { color: var(--ink); }
+.theme-classic .ci::before { background: var(--muted); }
+
+/* ======================= Modern ======================= */
+.theme-modern .cv-header {
+  margin: -15mm -16mm var(--gap);
+  padding: 13mm 16mm 9mm;
+  background: var(--accent);
+  color: #fff;
+}
+.theme-modern .headline { color: #fff; opacity: .9; font-weight: 500; }
+.theme-modern .contact { color: #fff; opacity: .95; }
+.theme-modern .ci::before { background: #fff; }
+.theme-modern h2 {
+  display: flex; align-items: center; gap: 8pt; font-size: 10.8pt;
+}
+.theme-modern h2::after { content: ""; flex: 1; height: 1pt; background: var(--accent-mid); }
+.theme-modern .entries { position: relative; padding-left: 13pt; }
+.theme-modern .entries::before {
+  content: ""; position: absolute; left: 3pt; top: 4pt; bottom: 4pt; width: 1.4pt; background: var(--accent-mid);
+}
+.theme-modern .entry { position: relative; }
+.theme-modern .entry::before {
+  content: ""; position: absolute; left: -15pt; top: 3.5pt; width: 7.5pt; height: 7.5pt; border-radius: 50%;
+  background: #fff; border: 2pt solid var(--accent);
+}
+.theme-modern .dates {
+  padding: .5pt 6pt; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-weight: 600;
+  font-size: .85em;
+}
+/* Skills as tags. The separators are kept as real text so the PDF still reads "A, B, C". */
+.theme-modern .tags { display: inline; }
+.theme-modern .tag {
+  display: inline-block; margin: 0 1pt 3pt 0; padding: 1pt 7pt; border-radius: 4pt;
+  background: var(--accent-soft); color: color-mix(in srgb, var(--accent) 80%, black); font-weight: 500;
+}
+.theme-modern .sep { display: inline-block; width: 1.5pt; overflow: hidden; vertical-align: bottom; color: transparent; }
+.theme-modern .skill-label { display: block; margin-bottom: 2pt; font-size: .92em; color: var(--muted); }
+.theme-modern .summary { padding-left: 10pt; border-left: 3pt solid var(--accent-soft); }
+
+/* ======================= Elegant ======================= */
+.theme-elegant { --font: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, "Times New Roman", serif;
+  --size: 10.4pt; }
+.theme-elegant .cv-header { text-align: center; padding-bottom: 10pt; border-bottom: 3pt double var(--accent-mid); }
+.theme-elegant h1 { font-weight: 400; font-size: 26pt; letter-spacing: .08em; text-transform: uppercase; }
+.theme-elegant .headline { font-style: italic; font-weight: 400; font-size: 12.5pt; }
+.theme-elegant .contact { justify-content: center; }
+.theme-elegant h2 {
+  display: flex; align-items: center; gap: 10pt; font-weight: 400; letter-spacing: .2em; font-size: 10pt;
+}
+.theme-elegant h2::before, .theme-elegant h2::after { content: ""; flex: 1; height: .6pt; background: var(--accent-mid); }
+.theme-elegant .entry-title { font-size: 11pt; }
+.theme-elegant .entry-sub { font-style: italic; font-weight: 400; }
+.theme-elegant .dates { font-style: italic; }
+.theme-elegant .summary { font-style: italic; color: #333; }
+.theme-elegant .languages { justify-content: center; }
+
+/* ======================= Compact ======================= */
+.theme-compact { --size: 9.4pt; --gap: 8pt; padding: 12mm 13mm; }
+.theme-compact .cv-header {
+  display: flex; justify-content: space-between; align-items: flex-end; gap: 16pt;
+  padding-bottom: 7pt; border-bottom: 2.5pt solid var(--accent);
+}
+.theme-compact h1 { font-size: 20pt; }
+.theme-compact .headline { font-size: 10.5pt; }
+.theme-compact .contact { flex-direction: column; align-items: flex-end; gap: 1pt; margin: 0; text-align: right; }
+.theme-compact .ci { flex-direction: row-reverse; }
+.theme-compact h2 {
+  margin-bottom: 4pt; padding: 1.5pt 6pt; font-size: 9.2pt; background: var(--accent-soft); border-radius: 2pt;
+}
+.theme-compact .entry { margin-bottom: 6pt; }
+.theme-compact .entry-title { font-size: 9.9pt; }
+.theme-compact .bullets { margin-top: 2pt; }
+.theme-compact .bullets li { margin-bottom: 1pt; }
+
+/* ---------- screen helpers ---------- */
 .print-bar {
-  position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; gap: 1rem;
-  padding: .5rem 1rem; background: #1c2230; color: #fff; font-family: system-ui, sans-serif; font-size: 13px;
+  position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center;
+  gap: 1rem; padding: .5rem 1rem; background: #1c2230; color: #fff; font: 13px/1.4 system-ui, sans-serif;
 }
 .print-bar button {
   font: inherit; font-weight: 600; padding: .35rem .9rem; border: 0; border-radius: 6px; background: #2f5bea;
   color: #fff; cursor: pointer;
 }
 
-.cv {
-  max-width: 210mm; min-height: 297mm; margin: 1.5rem auto; padding: 16mm; background: #fff;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, .12);
-}
-.cv-header { margin-bottom: 10pt; }
-.cv-header h1 { font-size: 22pt; margin: 0; letter-spacing: .01em; }
-.headline { font-size: 12pt; color: #333; margin: 2pt 0 4pt; font-weight: 600; }
-.contact { margin: 0; color: #333; }
-.contact > * + *::before { content: " | "; color: #888; }
-
-.cv-section { margin-top: 11pt; }
-.cv-section h2 {
-  font-size: 11.5pt; text-transform: uppercase; letter-spacing: .06em; margin: 0 0 5pt;
-  padding-bottom: 2pt; border-bottom: 1.2pt solid #1a1a1a;
-}
-.cv-section p { margin: 0 0 4pt; }
-.entry { margin-bottom: 8pt; break-inside: avoid; }
-.entry-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
-.entry h3 { font-size: 11pt; margin: 0; }
-.entry .org { font-weight: 600; color: #333; }
-.dates { white-space: nowrap; color: #444; font-size: 10pt; }
-.meta { color: #555; margin: 0 0 2pt; font-size: 10pt; }
-.entry ul, .skills { margin: 2pt 0 0; padding-left: 14pt; }
-.entry li { margin-bottom: 1.5pt; }
-.skills { list-style: none; padding-left: 0; }
-.skills li { margin-bottom: 2pt; }
-
 @media print {
   html { background: #fff; }
   .no-print { display: none !important; }
   .cv { margin: 0; padding: 0; box-shadow: none; max-width: none; min-height: 0; }
-  a { color: #1a1a1a; }
+  .theme-modern .cv-header { margin: 0 0 var(--gap); padding: 9mm 10mm 7mm; border-radius: 4pt; }
 }
 @media (max-width: 800px) {
   .cv { margin: 0; padding: 1.25rem; min-height: 0; }
-  .entry-head { flex-direction: column; gap: 0; }
+  .theme-modern .cv-header { margin: -1.25rem -1.25rem var(--gap); padding: 1.5rem 1.25rem 1.1rem; }
+  .entry-head { flex-direction: column; gap: 2pt; }
+  .theme-compact .cv-header { flex-direction: column; align-items: flex-start; }
+  .theme-compact .contact { align-items: flex-start; text-align: left; }
+  .theme-compact .ci { flex-direction: row; }
 }

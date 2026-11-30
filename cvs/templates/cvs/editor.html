@@ -32,7 +32,7 @@
 <aside class="side-pane" aria-label="Ayuda">
   <nav class="tabs" role="tablist">
     <button role="tab" class="tab active" data-tab="tips" aria-selected="true">Recomendaciones</button>
-    <button role="tab" class="tab" data-tab="preview" aria-selected="false">Vista previa</button>
+    <button role="tab" class="tab" data-tab="preview" aria-selected="false">Diseño</button>
     <button role="tab" class="tab" data-tab="offer" aria-selected="false">Oferta</button>
     {% if ai_enabled %}<button role="tab" class="tab" data-tab="ai" aria-selected="false">Revisión IA</button>{% endif %}
   </nav>
@@ -55,6 +55,12 @@
   </div>
 
   <div class="tab-panel" data-panel="preview" hidden>
+    <div class="design-picker">
+      <div class="theme-options" id="theme-options" role="radiogroup" aria-label="Estilo del CV"></div>
+      <div class="accent-options" id="accent-options" role="radiogroup" aria-label="Color de acento"></div>
+      <p class="muted small">Todos los estilos usan una sola columna con texto real, el formato que mejor leen los
+        ATS. Los iconos y colores son decoración y no interfieren en la lectura.</p>
+    </div>
     <div class="preview-actions">
       <a class="btn btn-sm" href="{% url 'cvs:preview' cv.pk %}" target="_blank" rel="noopener">Abrir / Imprimir PDF</a>
       <a class="btn btn-sm btn-ghost" href="{% url 'cvs:text' cv.pk %}" target="_blank" rel="noopener"

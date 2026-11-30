@@ -126,6 +126,15 @@ STATIC_URL = "static/"
 # folder is exposed.
 STATIC_ROOT = BASE_DIR / "staticfiles" / "static"
 STATICFILES_DIRS = [BASE_DIR / "static"]
+# In production file names carry a content hash, so browsers can cache them
+# forever and still get new versions right after a deploy.
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage" if DEBUG
+        else "django.contrib.staticfiles.storage.ManifestStaticFilesStorage",
+    },
+}
 
 
 # Security

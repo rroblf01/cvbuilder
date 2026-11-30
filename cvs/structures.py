@@ -129,6 +129,28 @@ STRUCTURES: dict[str, dict] = {
 }
 
 
+# Visual themes for the printable CV. All of them keep a single column of real
+# text, which is what ATS parsers read reliably.
+THEMES: dict[str, dict] = {
+    "classic": {"label": "Clásico", "description": "Sobrio y directo. Encaja en cualquier sector."},
+    "modern": {"label": "Moderno", "description": "Cabecera de color, línea de tiempo y etiquetas."},
+    "elegant": {"label": "Elegante", "description": "Tipografía serif y cabecera centrada."},
+    "compact": {"label": "Compacto", "description": "Más contenido por página, para ajustar a una."},
+}
+# Accent colours (the hex value is only used for the swatches in the editor;
+# cv.css defines the same colours as classes because the CSP forbids inline styles).
+ACCENTS: dict[str, dict] = {
+    "blue": {"label": "Azul", "hex": "#2f5bea"},
+    "teal": {"label": "Verde azulado", "hex": "#0f766e"},
+    "green": {"label": "Verde", "hex": "#2f7d32"},
+    "burgundy": {"label": "Granate", "hex": "#9f1239"},
+    "purple": {"label": "Morado", "hex": "#6d28d9"},
+    "orange": {"label": "Naranja", "hex": "#c2410c"},
+    "graphite": {"label": "Grafito", "hex": "#374151"},
+}
+DEFAULT_DESIGN = {"theme": "modern", "accent": "blue"}
+
+
 def new_id() -> str:
     return uuid.uuid4().hex[:12]
 
@@ -157,6 +179,7 @@ def initial_data(structure: str) -> dict:
         "sections": [new_section(section_type, title) for section_type, title in spec["sections"]],
         "target": {"offer": ""},
         "dismissed": [],
+        "design": dict(DEFAULT_DESIGN),
     }
 
 
@@ -164,4 +187,6 @@ def editor_catalog() -> dict:
     """Everything the JS editor needs to build its forms."""
     return {
         "sections": {key: {k: v for k, v in meta.items()} for key, meta in SECTION_TYPES.items()},
+        "themes": THEMES,
+        "accents": ACCENTS,
     }
