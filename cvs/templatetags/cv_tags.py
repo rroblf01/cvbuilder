@@ -22,6 +22,11 @@ def date_range(item, lang="es"):
 
 
 @register.simple_tag
+def duration(item, lang="es"):
+    return render.duration(item, lang)
+
+
+@register.simple_tag
 def item_heading(section_type, item):
     return render.item_heading(section_type, item)
 

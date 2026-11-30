@@ -301,6 +301,8 @@ input[type=file] { font: inherit; padding: .4rem 0; }
 .item[open] > summary { border-bottom: 1px solid var(--border); border-radius: 8px 8px 0 0; background: var(--surface-2); }
 .item-title { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-actions { display: flex; gap: .1rem; }
+.item-duration { flex-shrink: 0; font-size: .78rem; color: var(--muted); white-space: nowrap; }
+.item-duration:empty { display: none; }
 .item > .grid-2 { padding: .85rem; }
 .add-item { margin-top: .2rem; }
 .add-section {

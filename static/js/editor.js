@@ -315,14 +315,39 @@
     return item;
   }
 
+  /** Same rule as the server (cvs/render.py): both months included, current jobs until today. */
+  function durationText(item) {
+    if (!item.start) return "";
+    const now = new Date();
+    const end = item.current ? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}` : item.end;
+    if (!end || end < item.start) return "";
+    const [y1, m1] = item.start.split("-").map(Number);
+    const [y2, m2] = end.split("-").map(Number);
+    const months = (y2 - y1) * 12 + (m2 - m1) + 1;
+    const years = Math.floor(months / 12);
+    const rest = months % 12;
+    if (state.language === "en") {
+      return [years ? `${years} yr${years !== 1 ? "s" : ""}` : "", rest ? `${rest} mo${rest !== 1 ? "s" : ""}` : ""]
+        .filter(Boolean).join(" ");
+    }
+    return [years ? `${years} año${years !== 1 ? "s" : ""}` : "", rest ? `${rest} mes${rest !== 1 ? "es" : ""}` : ""]
+      .filter(Boolean).join(" y ");
+  }
+
   function itemCard(section, item, index) {
     const meta = catalog.sections[section.type];
     const summaryText = h("span", { class: "item-title" }, itemSummary(section.type, item));
+    const durationEl = h("span", { class: "item-duration" });
+    const updateDuration = () => {
+      durationEl.textContent = section.type === "experience" ? durationText(item) : "";
+    };
+    updateDuration();
     const fieldsBox = h("div", { class: "grid-2" });
     let endInput = null;
     for (const def of meta.fields) {
       const el = field(item, def, (key, input) => {
         summaryText.textContent = itemSummary(section.type, item);
+        if (["start", "end", "current"].includes(key)) updateDuration();
         if (key === "current" && endInput) endInput.disabled = input.checked;
       });
       if (def.kind === "lines" || def.kind === "textarea") el.classList.add("span-2");
@@ -336,6 +361,7 @@
       dataset: { item: item.id } },
       h("summary", {},
         summaryText,
+        durationEl,
         h("span", { class: "item-actions" },
           iconButton("↑", "Subir", (e) => { e.preventDefault(); if (move(section.items, index, -1)) rerender(); }),
           iconButton("↓", "Bajar", (e) => { e.preventDefault(); if (move(section.items, index, 1)) rerender(); }),

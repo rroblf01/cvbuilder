@@ -1,5 +1,9 @@
 """Helpers to present CV data (dates, plain text export)."""
 
+from datetime import date
+
+from django.utils import timezone
+
 from .textutils import lines, section_has_content, split_keywords
 
 MONTHS = {
@@ -22,6 +26,35 @@ def date_range(item: dict, lang: str = "es") -> str:
     if start and end:
         return f"{start} – {end}"
     return start or end
+
+
+def months_between(start: str, end: str) -> int:
+    """Months from start to end, both included ('2020-06'..'2022-02' -> 21), like LinkedIn counts them."""
+    (y1, m1), (y2, m2) = (map(int, start.split("-")), map(int, end.split("-")))
+    return (y2 - y1) * 12 + (m2 - m1) + 1
+
+
+def duration(item: dict, lang: str = "es", today: date | None = None) -> str:
+    """'4 años y 5 meses' for an item with a start date and an end date (or still current)."""
+    start = item.get("start", "")
+    if not start:
+        return ""
+    if item.get("current"):
+        today = today or timezone.localdate()
+        end = f"{today.year}-{today.month:02d}"
+    else:
+        end = item.get("end", "")
+    if not end or end < start:
+        return ""
+    months = months_between(start, end)
+    years, rest = divmod(months, 12)
+    if lang == "en":
+        parts = [f"{years} yr{'s' if years != 1 else ''}" if years else "",
+                 f"{rest} mo{'s' if rest != 1 else ''}" if rest else ""]
+        return " ".join(p for p in parts if p)
+    parts = [f"{years} año{'s' if years != 1 else ''}" if years else "",
+             f"{rest} mes{'es' if rest != 1 else ''}" if rest else ""]
+    return " y ".join(p for p in parts if p)
 
 
 def item_heading(section_type: str, item: dict) -> tuple[str, str]:
@@ -68,6 +101,8 @@ def plain_text(data: dict, lang: str = "es") -> str:
             main, secondary = item_heading(section["type"], item)
             header = ", ".join(x for x in (main, secondary, item.get("location", "")) if x)
             dates = date_range(item, lang)
+            if section["type"] == "experience" and (length := duration(item, lang)):
+                dates = f"{dates}, {length}" if dates else length
             if header or dates:
                 out.append(f"{header} ({dates})" if dates else header)
             if item.get("url"):

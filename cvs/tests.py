@@ -848,3 +848,31 @@ class FaviconTests(TestCase):
     async def test_favicon_redirects_to_static_logo(self):
         response = await self.async_client.get("/favicon.ico")
         self.assertEqual((response.status_code, response["Location"]), (302, "/static/img/favicon.jpg"))
+
+
+class DurationTests(TestCase):
+    def test_months_are_counted_like_linkedin(self):
+        from datetime import date
+
+        from .render import duration
+
+        self.assertEqual(duration({"start": "2020-06", "end": "2022-02"}), "1 año y 9 meses")
+        self.assertEqual(duration({"start": "2022-02", "end": "2026-06"}), "4 años y 5 meses")
+        self.assertEqual(duration({"start": "2021-02", "end": "2021-06"}), "5 meses")
+        self.assertEqual(duration({"start": "2021-03", "end": "2021-03"}), "1 mes")
+        self.assertEqual(duration({"start": "2020-01", "end": "2021-12"}), "2 años")
+        self.assertEqual(duration({"start": "2026-06", "current": True}, today=date(2026, 11, 30)), "6 meses")
+        self.assertEqual(duration({"start": "2020-06", "end": "2022-02"}, "en"), "1 yr 9 mos")
+        self.assertEqual(duration({"start": "2022-02", "end": "2020-01"}), "")
+        self.assertEqual(duration({"start": "", "end": "2020-01"}), "")
+
+    async def test_preview_and_text_show_duration(self):
+        user = await User.objects.acreate_user("ana", password="clave-segura-123")
+        data = initial_data("chronological")
+        data["sections"][1]["items"][0].update(role="Dev", organization="Acme", start="2020-06", end="2022-02")
+        cv = await CV.objects.acreate(owner=user, title="CV", data=data)
+        await self.async_client.aforce_login(user)
+        response = await self.async_client.get(reverse("cvs:preview", args=[cv.pk]))
+        self.assertContains(response, '<span class="duration"> · 1 año y 9 meses</span>')
+        response = await self.async_client.get(reverse("cvs:text", args=[cv.pk]))
+        self.assertIn("(jun. 2020 – feb. 2022, 1 año y 9 meses)", response.content.decode())
