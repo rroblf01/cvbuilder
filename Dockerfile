@@ -12,7 +12,9 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 WORKDIR /app
 
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+# autobahn (a Daphne dependency) has no prebuilt wheel for this Python: build its pure-Python variant (its
+# optional C speedups only matter for WebSockets, which this app does not use) so no compiler is needed.
+RUN AUTOBAHN_USE_NVX=0 uv sync --frozen --no-dev --no-install-project
 
 COPY . .
 
@@ -25,10 +27,10 @@ RUN DJANGO_DEBUG=0 DJANGO_SECRET_KEY=build-only python manage.py collectstatic -
 USER app
 EXPOSE 8000
 
-# saltare answers /healthz itself, without going through Django (no ALLOWED_HOSTS or database involved).
+# /healthz is answered in cvbuilder/asgi.py before Django (no ALLOWED_HOSTS or database involved).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4)"
 
-# Apply migrations, then start the ASGI server. --proxy-headers: behind Dokploy's proxy the client IP and
-# scheme come from X-Forwarded-* headers (needed for rate limits and secure cookies).
-CMD ["sh", "-c", "python manage.py migrate --noinput && exec saltare cvbuilder.asgi:application --host 0.0.0.0 --port 8000 --proxy-headers --health-path /healthz"]
+# Apply migrations, then start Daphne. --proxy-headers: behind Dokploy's proxy the client IP comes from
+# X-Forwarded-For (needed for the per-IP rate limits).
+CMD ["sh", "-c", "python manage.py migrate --noinput && exec daphne --bind 0.0.0.0 --port 8000 --proxy-headers cvbuilder.asgi:application"]

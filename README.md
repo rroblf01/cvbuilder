@@ -122,8 +122,11 @@ All settings come from environment variables:
 export DJANGO_DEBUG=0 DJANGO_SECRET_KEY='…' DJANGO_ALLOWED_HOSTS=cv.example.com
 uv run manage.py migrate
 uv run manage.py collectstatic --noinput
-uv run saltare cvbuilder.asgi:application --host 0.0.0.0 --port 8000 
+uv run daphne --bind 0.0.0.0 --port 8000 --proxy-headers cvbuilder.asgi:application
 ```
+
+The `Dockerfile` does the same (static files at build time, migrations at
+start) and exposes a `/healthz` endpoint for health checks.
 
 
 Static files are served by [WhiteSnout](https://pypi.org/project/whitesnout/)

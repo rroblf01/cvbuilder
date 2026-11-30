@@ -25,9 +25,25 @@ options: dict[str, Any] = {"directory": str(Path(settings.STATIC_ROOT).parent)}
 if settings.DEBUG:
     options["cache_max_age"] = 0  # development: never cache, so CSS/JS edits show up on reload
 
-application = get_static_application(
+static_and_django = get_static_application(
     # Request bodies are size-checked before Django reads them.
     BodySizeLimit(django_application),
     use_finders=settings.DEBUG,
     **options,
 )
+
+
+async def application(scope, receive, send):
+    """``/healthz`` answers before Django (no ALLOWED_HOSTS, database or session involved): for container
+    health checks, which call it with an internal host name."""
+    if scope["type"] == "http" and scope["path"] == "/healthz":
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"content-type", b"text/plain"), (b"cache-control", b"no-store")],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"ok"})
+        return
+    await static_and_django(scope, receive, send)

@@ -67,6 +67,7 @@ CACHES = {
 
 
 INSTALLED_APPS = [
+    "daphne",  # makes `manage.py runserver` serve the ASGI application
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -115,9 +116,7 @@ database_uri = os.environ.get("CVBUILDER_DATABASE_URI")
 if database_uri:
     _url = urlparse(database_uri)
     if _url.scheme not in ("postgres", "postgresql"):
-        raise ValueError(
-            f"CVBUILDER_DATABASE_URI must use postgres:// or postgresql:// scheme, got: {_url.scheme}"
-        )
+        raise ValueError(f"CVBUILDER_DATABASE_URI must use postgres:// or postgresql:// scheme, got: {_url.scheme}")
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
