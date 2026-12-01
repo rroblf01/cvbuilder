@@ -284,7 +284,7 @@ ACCENTS: dict[str, dict] = {
     "orange": {"label": "Naranja", "hex": "#c2410c"},
     "graphite": {"label": "Grafito", "hex": "#374151"},
 }
-DEFAULT_DESIGN = {"theme": "modern", "accent": "blue"}
+DEFAULT_DESIGN = {"theme": "sidebar", "accent": "blue"}
 
 
 def new_id() -> str:
