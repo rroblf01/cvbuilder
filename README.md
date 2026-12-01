@@ -85,7 +85,8 @@ Notes:
   formatting (`djlint:off`): whitespace between inline tags there ends up in
   the printed CV and in what ATS parsers read.
 
-The suite includes browser tests (`cvs/tests_ui.py`) that drive a headless
+The tests live in `cvs/tests/`, one module per area (`test_import.py`, `test_views.py`…).
+The suite includes browser tests (`cvs/tests/test_ui.py`) that drive a headless
 Firefox through Marionette, the automation protocol built into Firefox, so no
 extra package or driver is needed. They are skipped when Firefox is not
 installed; set `CV_SKIP_UI_TESTS=1` to skip them explicitly.
@@ -211,19 +212,26 @@ unknown URLs and a middleware handles `Http404` raised by views):
 - Anything else: redirect to the home page with a message. A CV owned by
   someone else is treated exactly like a missing one.
 
-### PDF import (`cvs/importer.py`)
+### PDF import (`cvs/importer/`)
 
 1. [pypdf](https://pypi.org/project/pypdf/) extracts the text in *layout* mode
-   (in a worker thread, with a time limit) plus the links stored in the PDF
-   annotations. Two-column layouts are detected from the text positions and
-   read column by column, so a sidebar is not mixed with the main content.
-2. A deterministic parser finds section titles, date ranges (which separate
-   the entries of experience, education…), skill lists, languages with levels,
-   email, phone and links.
-3. The model only resolves what rules cannot, with grounded extraction: which
-   header line is the job title and which the company, the degree, the name and
-   the headline. Role keywords take precedence and any model failure falls back
-   to heuristics.
+   plus the links stored in the PDF annotations (`cvs/pdftext.py`), in a
+   short-lived separate process with a time limit (`worker.py`). Two-column
+   layouts are detected from the text positions and read column by column, so a
+   sidebar is not mixed with the main content.
+2. A deterministic parser (`parsing.py`) finds section titles, date ranges
+   (which separate the entries of experience, education…), "Label: value"
+   records (`cvs/labeled.py`), skill lists, languages with levels, email, phone
+   and links.
+3. The model only resolves what rules cannot, with small grounded questions
+   (`tasks.py`, `builder.py`, `entries.py`): which header line is the job title
+   and which the company, the degree, the name and the headline. Keywords take
+   precedence and any model failure falls back to heuristics. CVs without
+   recognisable headings are split at the lines with dates and each chunk is
+   classified as a job or studies.
+4. The result is checked (`review.py`): sentences, dates or labels in the
+   title/company/degree/school fields are moved out, and a second round of
+   questions fills what is still missing, within the same time budget.
 
 The photo is taken from the images of the first page: roughly square, large
 enough, without transparency and with many intermediate tones (which rules out
@@ -234,6 +242,21 @@ library is needed.
 Only PDFs with selectable text can be imported (scanned CVs are rejected, and
 an ATS could not read them either). The result is a draft for the user to
 review.
+
+### Editor (`static/js/editor/`)
+
+Vanilla JavaScript split into native ES modules loaded from `main.js`, which
+starts everything: `state.js` (the CV being edited), `autosave.js`, `form.js`
+(the generated form), `review.js` (recommendations and AI review),
+`proposals.js` (proposed changes), `preview.js`, `design.js`, `offer.js` and
+`versions.js`. The modules do not import each other in cycles: autosave sends a
+`cv:saved` event and the parts that show the result listen to it. That keeps
+the hashed file names of `ManifestStaticFilesStorage` working inside `import`
+statements (`cvbuilder/storage.py`).
+
+Photos and logos are resized in the browser before uploading. SVG logos are
+rasterised there too, so the server only ever stores PNG/JPEG/WebP (an SVG can
+contain scripts).
 
 ## License
 

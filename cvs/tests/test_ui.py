@@ -21,8 +21,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
 from django.test import override_settings
 
-from .models import CV
-from .structures import initial_data
+from ..models import CV
+from ..structures import initial_data
 
 FIREFOX = shutil.which("firefox")
 User = get_user_model()
@@ -354,7 +354,7 @@ class EditorUITests(StaticLiveServerTestCase):
             }}, 'image/png');
             return true;""")
         b.wait(f"document.querySelector('[data-item=\"{job['id']}\"] img.logo-thumb')", 15)
-        from .models import CompanyLogo
+        from ..models import CompanyLogo
 
         self.assertTrue(CompanyLogo.objects.filter(cv=cv, item_id=job["id"]).exists())
         # Design tab: the preview is rendered at desktop width and scaled, so the sidebar layout is kept.
@@ -369,3 +369,31 @@ class EditorUITests(StaticLiveServerTestCase):
         self.assertTrue(
             b.js("return !!document.getElementById('preview-frame').contentDocument.querySelector('img.org-logo')")
         )
+
+    def test_svg_logo_is_uploaded_as_png(self):
+        data = initial_data("chronological")
+        job = data["sections"][1]["items"][0]
+        job.update(role="Dev", organization="Acme")
+        cv = CV.objects.create(owner=self.user, title="CV", data=data)
+        self.login()
+        self.open_editor(cv)
+        b = self.browser
+        b.js(f"document.querySelector('[data-item=\"{job['id']}\"]').open = true; return true;")
+        # No width/height and a script inside: drawn as a square, the script never runs or reaches the server.
+        b.js(f"""
+            const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 5">'
+              + '<script>window.svgRan = true</script><rect width="10" height="5" fill="#a40"/></svg>';
+            const input = document.querySelector('[data-item="{job["id"]}"] .logo-box input[type=file]');
+            const transfer = new DataTransfer();
+            transfer.items.add(new File([svg], 'logo.svg', {{type: 'image/svg+xml'}}));
+            input.files = transfer.files;
+            input.dispatchEvent(new Event('change'));
+            return true;""")
+        b.wait(f"document.querySelector('[data-item=\"{job['id']}\"] img.logo-thumb')", 15)
+        self.assertFalse(b.js("return Boolean(window.svgRan)"))
+        from ..models import CompanyLogo
+
+        logo = CompanyLogo.objects.get(cv=cv, item_id=job["id"])
+        self.assertEqual(logo.content_type, "image/png")
+        self.assertTrue(bytes(logo.image).startswith(b"\x89PNG"))
+        self.assertNotIn(b"<script", bytes(logo.image))

@@ -231,5 +231,5 @@
        data-version-restore="{% url 'cvs:version_restore' cv.pk %}"></div>
 {% endblock %}
 {% block scripts %}
-  <script src="{% static 'js/editor.js' %}"></script>
+  <script type="module" src="{% static 'js/editor/main.js' %}"></script>
 {% endblock %}
