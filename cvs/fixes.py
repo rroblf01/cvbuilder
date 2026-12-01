@@ -64,7 +64,7 @@ def is_fixable(finding_id: str) -> bool:
 class Change:
     op: str  # add | remove | modify
     where: str  # human label of the place
-    target: dict  # how the editor applies it (see static/js/editor.js applyChange)
+    target: dict  # how the editor applies it (see static/js/editor/proposals.js applyChange)
     before: str = ""
     after: str = ""
     editable: bool = True
@@ -256,7 +256,7 @@ async def _fix_headline(data: dict, lang: str) -> Proposal:
     summary = " ".join(s.get("text", "") for s in _sections(data, "summary")).strip()
     role = ""
     if summary and settings.AI_ENABLED:
-        answer = await ai._extract(asyncio.Semaphore(1), "profession", summary[:1500])
+        answer = await ai.extract(asyncio.Semaphore(1), "profession", summary[:1500])
         spans = ai.grounded_spans(answer, summary)
         if spans:
             role, proposal.ai_used = spans[0], True
@@ -580,7 +580,7 @@ async def _fix_skills_add(data: dict, lang: str) -> Proposal:
     found: list[str] = []
     if settings.AI_ENABLED and bullets:
         sem = asyncio.Semaphore(settings.AI_CONCURRENCY)
-        answers = await asyncio.gather(*(ai._extract(sem, "skills", b) for b in bullets))
+        answers = await asyncio.gather(*(ai.extract(sem, "skills", b) for b in bullets))
         for line, answer in zip(bullets, answers, strict=True):
             found += [s for s in ai.grounded_spans(answer, line) if len(s.split()) <= 3]
         proposal.ai_used = True

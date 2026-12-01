@@ -100,14 +100,14 @@ def linearize_page(text: str) -> list[str]:
     return left + right + raw[last_right + 1 :]
 
 
-def _clean_line(line: str) -> str:
+def clean_line(line: str) -> str:
     # NFKC turns ligatures such as "ﬁ" and non-breaking spaces into plain characters.
     return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", line)).strip()
 
 
-def _cells(line: str) -> list[str]:
+def split_cells(line: str) -> list[str]:
     """Parts of a layout line separated by wide gaps ("Inglés      INTERMEDIO")."""
-    return [_clean_line(c) for c in GAP_RE.split(line) if c.strip()]
+    return [clean_line(c) for c in GAP_RE.split(line) if c.strip()]
 
 
 MAX_LOGOS = 30

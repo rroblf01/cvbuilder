@@ -143,8 +143,8 @@ async def analyze_offer(offer: str, cv_data: dict, use_ai: bool | None = None) -
         sem = asyncio.Semaphore(settings.AI_CONCURRENCY)
         head = offer[:1500]
         title_answer, company_answer, ai_keywords = await asyncio.gather(
-            ai._extract(sem, "job_title", head) if not info.job_title else asyncio.sleep(0, None),
-            ai._extract(sem, "company", head) if not info.company else asyncio.sleep(0, None),
+            ai.extract(sem, "job_title", head) if not info.job_title else asyncio.sleep(0, None),
+            ai.extract(sem, "company", head) if not info.company else asyncio.sleep(0, None),
             ai.extract_keywords(offer),
         )
         if not info.job_title and (title := _clean_title(_verbatim(title_answer, head))):

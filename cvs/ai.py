@@ -137,7 +137,7 @@ def _extractor(task: str) -> Agent[None, str]:
     )
 
 
-async def _extract(sem: asyncio.Semaphore, task: str, text: str) -> str | None:
+async def extract(sem: asyncio.Semaphore, task: str, text: str) -> str | None:
     async with sem:
         try:
             result = await _extractor(task).run(text, message_history=_history(list(TASKS[task].examples)))
@@ -402,12 +402,12 @@ async def review_cv(data: dict, lang: str = "es") -> AIReview:
     try:
         async with asyncio.timeout(settings.AI_TIMEOUT):
             summary_jobs = (
-                [_extract(sem, "profession", summary_text), _extract(sem, "specialties", summary_text)]
+                [extract(sem, "profession", summary_text), extract(sem, "specialties", summary_text)]
                 if summary_text
                 else []
             )
-            result_jobs = [_extract(sem, "result", line) for line, _ in bullets]
-            skill_jobs = [_extract(sem, "skills", line) for line, _ in bullets]
+            result_jobs = [extract(sem, "result", line) for line, _ in bullets]
+            skill_jobs = [extract(sem, "skills", line) for line, _ in bullets]
             answers = await asyncio.gather(*summary_jobs, *result_jobs, *skill_jobs)
             n_summary, n_bullets = len(summary_jobs), len(bullets)
             summary_answers = answers[:n_summary]
