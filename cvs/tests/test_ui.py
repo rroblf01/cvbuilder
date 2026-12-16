@@ -397,3 +397,27 @@ class EditorUITests(StaticLiveServerTestCase):
         self.assertEqual(logo.content_type, "image/png")
         self.assertTrue(bytes(logo.image).startswith(b"\x89PNG"))
         self.assertNotIn(b"<script", bytes(logo.image))
+
+    def test_sidebar_theme_keeps_two_columns_when_printed(self):
+        import base64
+        import io
+
+        from pypdf import PdfReader
+
+        data = initial_data("chronological")
+        data["personal"]["full_name"] = "Laura Columna"
+        summary = next(s for s in data["sections"] if s["type"] == "summary")
+        summary.update(title="Columnaprincipal", text="Texto del perfil.")
+        data["design"] = {"theme": "sidebar", "accent": "teal"}
+        cv = CV.objects.create(owner=self.user, title="CV", data=data)
+        self.login()
+        b = self.browser
+        b.go(f"{self.live_server_url}/{cv.pk}/vista/")
+        b.wait("document.querySelector('.cv-side')")
+        # An A4 page is narrower than the narrow-screen breakpoint: the sidebar must not collapse.
+        pdf = base64.b64decode(b.command("WebDriver:Print", {"page": {"width": 21.0, "height": 29.7}}))
+        text = PdfReader(io.BytesIO(pdf)).pages[0].extract_text(extraction_mode="layout")
+        self.assertTrue(
+            any("Laura" in line and "Columnaprincipal" in line for line in text.splitlines()),
+            text[:1500],
+        )

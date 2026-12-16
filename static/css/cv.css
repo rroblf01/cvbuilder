@@ -294,7 +294,7 @@ a { color: inherit; text-decoration: none; }
   .cv { margin: 0; padding: 0; box-shadow: none; max-width: none; min-height: 0; }
   .theme-modern .cv-header { margin: 0 0 var(--gap); padding: 9mm 10mm 7mm; border-radius: 4pt; }
 }
-@media (max-width: 800px) {
+@media screen and (max-width: 800px) {  /* not print: an A4 page is narrower than 800px */
   .cv { margin: 0; padding: 1.25rem; min-height: 0; }
   .theme-modern .cv-header { margin: -1.25rem -1.25rem var(--gap); padding: 1.5rem 1.25rem 1.1rem; }
   .entry-head { flex-direction: column; gap: 2pt; }
