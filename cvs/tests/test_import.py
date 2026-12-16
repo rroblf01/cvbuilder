@@ -324,3 +324,66 @@ class ImportSafetyNetTests(TestCase):
         prepared.sources[item["id"]] = "Grado en Derecho"
         prepared.asked.add(("school", "Grado en Derecho"))  # already asked in round 1
         self.assertEqual(importer.audit(data, prepared), [])
+
+
+class LinkedInFormatTests(TestCase):
+    """The layout of LinkedIn's "Save to PDF": side column first, then name and headline, wrapped lines."""
+
+    LINES = (
+        "     Contactar",
+        "     ana@example.com",
+        "     Aptitudes principales",
+        "     Gestión de equipos",
+        "     Excel avanzado",
+        "     Certifications",
+        "     Curso Práctico de Bases de Datos",
+        "     en AWS",
+        "     Ciberseguridad: Criptografía,",
+        "     Protección de datos",
+        *[""] * 20,  # the side column ends: the main column starts on the same page
+        "Ana Torres Gil",
+        "Jefa de proyectos",
+        "Sevilla y alrededores, España",
+        "Extracto",
+        "Coordino proyectos de software desde hace diez años con equipos distribuidos.",
+        "Experiencia",
+        "Globex",
+        "Jefa de proyectos",
+        "marzo de 2019\xa0-\xa0Present\xa0(5 años)",
+        "Sevilla, Andalucía, España",
+        "Coordino un equipo de ocho personas y la relación con los clientes.",
+        "Educación",
+        "Universidad de Sevilla",
+        "Grado en Ingeniería, Ingeniería informática\xa0·\xa0(2010\xa0-\xa02014)",
+    )
+
+    async def test_linkedin_layout(self):
+        content = importer.PdfContent(
+            lines=list(self.LINES),
+            links=["https://www.linkedin.com/in/anatorres?lipi=urn%3Ali%3Apage&licu=urn%3Ali%3Acontrol"],
+            page_starts=[0],
+        )
+        data, _ = await importer.build_cv_data(importer.parse_lines(content), "es", use_ai=False)
+        personal = data["personal"]
+        self.assertEqual(
+            (personal["full_name"], personal["headline"], personal["location"]),
+            ("Ana Torres Gil", "Jefa de proyectos", "Sevilla y alrededores, España"),
+        )
+        self.assertEqual(personal["links"][0]["url"], "https://www.linkedin.com/in/anatorres")  # no tracking
+        sections = {s["type"]: s for s in data["sections"]}
+        self.assertEqual(
+            [c["name"] for c in sections["certifications"]["items"]],
+            ["Curso Práctico de Bases de Datos en AWS", "Ciberseguridad: Criptografía, Protección de datos"],
+        )
+        self.assertIn("Gestión de equipos", sections["skills"]["items"][0]["keywords"])
+        job = sections["experience"]["items"][0]
+        self.assertEqual(
+            (job["role"], job["organization"], job["location"], job["current"]),
+            ("Jefa de proyectos", "Globex", "Sevilla, Andalucía, España", True),
+        )
+        self.assertTrue(job["bullets"].startswith("Coordino"))
+        school = sections["education"]["items"][0]
+        self.assertEqual(
+            (school["degree"], school["institution"], school["start"]),
+            ("Grado en Ingeniería, Ingeniería informática", "Universidad de Sevilla", "2010-01"),
+        )

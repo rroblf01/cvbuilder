@@ -29,6 +29,7 @@ from .parsing import (
     ParsedCV,
     heading_kind,
     is_list_line,
+    join_wrapped,
     labeled_list,
     link_label,
     list_items,
@@ -312,7 +313,7 @@ def assemble(parsed: ParsedCV, prepared: Prepared, ai_answer: dict, report: Impo
                 item["bullets"] = "\n".join(to_bullets(loose, limit=15) or loose[:15])
                 section["items"].append(item)
             elif kind in ("certifications", "projects"):
-                for line in loose[:20]:
+                for line in join_wrapped(loose)[:20]:
                     item = empty_item(kind)
                     item["name" if kind != "custom" else "title"] = line[:200]
                     section["items"].append(item)

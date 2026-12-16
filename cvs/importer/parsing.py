@@ -125,6 +125,11 @@ HEADINGS["skills"] += [
     "digital skills",
 ]
 HEADINGS["languages"] += ["conocimientos de idiomas", "idiomas extranjeros", "language skills"]
+# LinkedIn "Guardar como PDF" (Spanish and English profiles).
+HEADINGS["contact"] += ["contactar", "informacion de contacto", "contact info"]
+HEADINGS["skills"] += ["aptitudes principales", "principales aptitudes", "top skills"]
+HEADINGS["summary"] += ["extracto", "acerca de", "summary", "about"]
+HEADINGS["custom"] += ["honores y premios", "honors-awards", "honors awards", "honores"]
 HEADINGS["custom"] += [
     "otros datos de interes",
     "otros datos",
@@ -373,7 +378,15 @@ def strip_page_furniture(content: PdfContent) -> list[str]:
         for key in {*page[:3], *page[-3:]}:
             edge_counts[key] = edge_counts.get(key, 0) + 1
     repeated = {key for key, count in edge_counts.items() if count >= 2 and total_counts.get(key) == count}
-    return [ln for ln in lines if not PAGE_NUMBER_RE.match(clean_line(ln)) and fold(clean_line(ln)) not in repeated]
+    # Removed lines become blank, so every line keeps its index (and its page).
+    return ["" if PAGE_NUMBER_RE.match(clean_line(ln)) or fold(clean_line(ln)) in repeated else ln for ln in lines]
+
+
+# Sections usually placed in a side column. When the side column ends before the bottom of the first page,
+# a long run of blank lines separates it from the main column, whose first lines (name, headline) belong to
+# the header, not to the last side section (LinkedIn PDFs put the name there).
+SIDE_KINDS = ("contact", "skills", "languages", "certifications")
+COLUMN_GAP = 10  # blank lines
 
 
 def parse_lines(content: PdfContent) -> ParsedCV:
@@ -382,12 +395,19 @@ def parse_lines(content: PdfContent) -> ParsedCV:
     blocks: list[Block] = []
     current: Block | None = None
     inline_skills = False
+    first_page_end = content.page_starts[1] if len(content.page_starts) > 1 else len(content.lines)
+    blank_run = 0
 
-    for raw in strip_page_furniture(content):
+    for index, raw in enumerate(strip_page_furniture(content)):
         line = clean_line(raw)
         if not line:
+            blank_run += 1
             continue
+        column_break = blank_run >= COLUMN_GAP and index < first_page_end
+        blank_run = 0
         kind = heading_kind(line)
+        if column_break and not kind and current and current.kind in SIDE_KINDS:
+            current = None  # back to the header
         if (
             kind
             and current
@@ -431,7 +451,7 @@ def parse_lines(content: PdfContent) -> ParsedCV:
         elif uri.lower().startswith("tel:"):
             phones.append(uri[4:])
         elif uri.lower().startswith(("http://", "https://")):
-            links.append(uri)
+            links.append(_clean_url(uri))
     for text_line, match in ((t, m) for t in text_lines for m in URL_RE.finditer(t)):
         url = match.group(0).rstrip(".,)")
         if "@" in text_line[max(0, match.start() - 1) : match.start()] or re.fullmatch(r"[\w-]+\.(?:js|ts|py)", url):
@@ -445,6 +465,13 @@ def parse_lines(content: PdfContent) -> ParsedCV:
         links=_dedupe_links(links),
         logos=list(content.logos),
     )
+
+
+def _clean_url(url: str) -> str:
+    """Drop the tracking parameters LinkedIn adds to profile links ('?lipi=...&licu=...')."""
+    if re.match(r"^https?://([\w-]+\.)?linkedin\.com/", url, re.IGNORECASE):
+        return re.split(r"[?#]", url, maxsplit=1)[0]
+    return url
 
 
 def _dedupe_links(links: list[str]) -> list[str]:
@@ -495,7 +522,11 @@ def split_entries(lines: list[str]) -> tuple[list[str], list[Entry]]:
             rest = ""
         rest = re.sub(r"\([^)]*\)", "", rest).strip(" ,|·-–—")
         if rest:
-            if is_title_like(rest):
+            # "Grado en Ingeniería, Ingeniería informática · (2016 - 2020)": a title despite the comma.
+            if (
+                (DEGREE_WORDS.search(rest) or ROLE_WORDS.search(rest) or INSTITUTION_WORDS.search(rest))
+                and not rest.endswith(".")
+            ) or is_title_like(rest):
                 entry.header.append(rest)
             else:
                 entry.extra.append(rest)
@@ -505,6 +536,9 @@ def split_entries(lines: list[str]) -> tuple[list[str], list[Entry]]:
     return preamble, entries
 
 
+LOCATION_RE = re.compile(r"[A-ZÁÉÍÓÚÑ][\w .'-]{1,40}(?:,\s*[A-ZÁÉÍÓÚÑ][\w .'-]{1,40}){1,3}")
+
+
 def _fill_body(entry: Entry, lines: list[str]) -> None:
     in_skills = False
     for line in lines:
@@ -512,11 +546,35 @@ def _fill_body(entry: Entry, lines: list[str]) -> None:
             in_skills = True
             continue
         flat = line.replace("\t", " ")
+        # "León, Castilla y León, España" right below the dates is where the job was.
+        if (
+            not entry.body
+            and not entry.extra
+            and LOCATION_RE.fullmatch(flat.strip())
+            and len(words(flat)) <= 8
+            and not ROLE_WORDS.search(flat)
+            and not INSTITUTION_WORDS.search(flat)
+        ):
+            entry.extra.append(flat.strip())
+            continue
         if in_skills and is_list_line(flat) and not URL_RE.search(flat):
             entry.skills += list_items(flat)
             continue
         in_skills = False
         entry.body.append(flat)
+
+
+def join_wrapped(lines: list[str]) -> list[str]:
+    """One item per line, joining the lines that only continue the previous one: 'Curso de Bases de
+    Datos' + 'en AWS', or 'Ciberseguridad: Criptografía,' + 'Protección de datos'."""
+    joined: list[str] = []
+    for line in lines:
+        text = line.strip()
+        if joined and (text[:1].islower() or joined[-1].endswith((",", ":", "-", "&", "/"))):
+            joined[-1] = f"{joined[-1]} {text}"
+        elif text:
+            joined.append(text)
+    return joined
 
 
 def to_bullets(lines: list[str], limit: int = 10) -> list[str]:
